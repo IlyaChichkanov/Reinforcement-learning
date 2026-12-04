@@ -60,7 +60,7 @@
 <td>8</td>
 <td>13.10</td>
 <td>Актор и критик: REINFORCE с критиком и actor-critic на лунном модуле</td>
-<td><a href="08-actor-critic/lecture/lecture.ipynb">лекция</a> · <a href="cheatsheets/policy-gradient.md">шпаргалка по градиенту стратегии</a></td>
+<td><a href="08-actor-critic/lecture/lecture.ipynb">лекция</a> · <a href="09-ppo/seminar/seminar.ipynb">семинар (общий с PPO)</a> · <a href="cheatsheets/policy-gradient.md">шпаргалка по градиенту стратегии</a></td>
 </tr>
 <tr>
 <td>9</td>
@@ -72,7 +72,7 @@
 <td>10</td>
 <td>27.10</td>
 <td>PPO: учимся на одном куске несколько раз</td>
-<td><a href="09-ppo/lecture/lecture.ipynb">лекция</a> · <a href="cheatsheets/policy-gradient.md">шпаргалка по градиенту стратегии</a></td>
+<td><a href="09-ppo/lecture/lecture.ipynb">лекция</a> · <a href="09-ppo/seminar/seminar.ipynb">семинар: актор-критик и PPO руками</a> · <a href="cheatsheets/policy-gradient.md">шпаргалка по градиенту стратегии</a></td>
 </tr>
 <tr>
 <td>11</td>
