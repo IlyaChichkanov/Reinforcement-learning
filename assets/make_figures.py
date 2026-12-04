@@ -1902,7 +1902,8 @@ def lecture06_qr():
     img.resize((328, 328)).save(OUT / "lecture06_qr.png")
 
 
-BASELINE_Q = {"ничего не делать": -140.0, "левый двигатель": -130.0, "главный двигатель": -100.0, "правый двигатель": -130.0}
+BASELINE_Q = {"ничего не делать": -140.0, "включить левый двигатель": -130.0, "включить главный двигатель": -100.0,
+              "включить правый двигатель": -130.0}
 
 
 def simulate_baseline(seed=0, batches=20_000, n=20, lr=0.002, spread=30.0):
@@ -1911,7 +1912,7 @@ def simulate_baseline(seed=0, batches=20_000, n=20, lr=0.002, spread=30.0):
     Сеть в этом состоянии — четыре логита, все действия по 25 %. Средний G после действия — BASELINE_Q,
     сам G — это среднее плюс нормальный шум с разбросом spread. Батч — n шагов из этого состояния.
     Для каждого из batches батчей делается один шаг по loss = −mean(вес · log π) с шагом обучения lr
-    и записывается, на сколько процентных пунктов изменилась вероятность главного двигателя.
+    и записывается, на сколько процентных пунктов изменилась вероятность лучшего действия «включить главный двигатель».
     Возвращает {"b0": …, "bV": …, "bQ": …} — массивы изменений для весов G, G − V(s) и G − Q(s, a)."""
     rng = np.random.default_rng(seed)
     q = np.array(list(BASELINE_Q.values()))
@@ -1932,7 +1933,7 @@ def simulate_baseline(seed=0, batches=20_000, n=20, lr=0.002, spread=30.0):
 
 
 def baseline_effect():
-    """Три гистограммы: как один шаг REINFORCE меняет вероятность главного двигателя при весе G, G − V(s) и G − Q(s, a)."""
+    """Три гистограммы: как один шаг REINFORCE меняет вероятность лучшего действия при весе G, G − V(s) и G − Q(s, a)."""
     sim = simulate_baseline()
     rows = [("b0", "Без вычитания: вес = $G$ (все веса отрицательные, около −125)"),
             ("bV", "Вычли общий уровень: вес = $G - V(s)$, где $V(s) = -125$"),
@@ -1941,7 +1942,7 @@ def baseline_effect():
     edges = np.arange(lo, hi + width / 2, width)
     shares = {k: 100 * np.histogram(np.clip(sim[k], lo + 1e-9, hi - 1e-9), bins=edges)[0] / len(sim[k]) for k, _ in rows}
     ymax = max(s.max() for s in shares.values())
-    fig, axes = plt.subplots(3, 1, figsize=(11, 9.6), sharex=True, sharey=True)
+    fig, axes = plt.subplots(3, 1, figsize=(11, 10), sharex=True, sharey=True)
     for ax, (key, title) in zip(axes, rows):
         d, share, left = sim[key], shares[key], edges[:-1]
         ax.bar(left, share, width=width * 0.86, align="edge",
@@ -1952,7 +1953,7 @@ def baseline_effect():
         ax.text(m + 0.06, -0.11 * ymax, "в среднем " + ("0" if abs(m) < 0.005 else f"{m:+.2f} п.п."),
                 va="center", fontsize=12, color=C_TEXT)
         ax.set_title(title, loc="left", fontsize=13.5, pad=7, color=C_TEXT)
-        ax.text(0.995, 0.97, f"главный двигатель стал\nвключаться реже: {down:.0f} % батчей", transform=ax.transAxes,
+        ax.text(0.995, 0.97, f"вероятность лучшего действия\nснизилась в {down:.0f} % батчей", transform=ax.transAxes,
                 ha="right", va="top", fontsize=13, color=C_TEXT, weight="bold", linespacing=1.3)
         ax.grid(axis="y", color="#E6E6E6", lw=0.8)
         ax.set_axisbelow(True)
@@ -1963,18 +1964,19 @@ def baseline_effect():
         ax.tick_params(colors="#555555", labelsize=12)
     axes[0].set_ylim(-0.22 * ymax, ymax * 1.08)
     axes[1].set_ylabel("доля батчей, %", fontsize=12.5, color="#555555")
-    axes[-1].set_xlabel("на сколько п.п. изменилась вероятность включить главный двигатель за один шаг (было 25 %)", fontsize=12.5)
+    axes[-1].set_xlabel("на сколько п.п. изменилась вероятность лучшего действия за один шаг (было 25 %)", fontsize=12.5)
     fig.suptitle("Один шаг REINFORCE в одном состоянии: что даёт вычитание из $G$", x=0.01, ha="left",
                  fontsize=15, weight="bold", y=0.99)
-    means = ", ".join(f"{name} {g:.0f}".replace("-", "−") for name, g in BASELINE_Q.items())
-    fig.text(0.01, 0.95, "Симуляция: 20 000 батчей по 20 шагов. Сеть выбирает каждое из четырёх действий с вероятностью 25 %.\n"
-             f"Средний $G$ после действия: {means}.\nЛучше всего — главный двигатель. Разброс $G$ ±30.",
+    means = [f"{name} {g:.0f}".replace("-", "−") for name, g in BASELINE_Q.items()]
+    fig.text(0.01, 0.955, "Симуляция: 20 000 батчей по 20 шагов. Сеть выбирает каждое из четырёх действий с вероятностью 25 %.\n"
+             f"Средний $G$ после действия: {means[0]}, {means[1]},\n{means[2]}, {means[3]}.\n"
+             "Лучшее действие — «включить главный двигатель». Разброс $G$ ±30.",
              fontsize=12, color="#555555", va="top")
     from matplotlib.patches import Patch
     fig.legend([Patch(color=C_ACCENT), Patch(color=C_AGENT)],
-               ["после шага главный двигатель включается реже", "после шага главный двигатель включается чаще"],
-               loc="upper left", bbox_to_anchor=(0.005, 0.875), ncol=2, frameon=False, fontsize=12, handlelength=1.2)
-    fig.subplots_adjust(left=0.075, right=0.99, top=0.795, bottom=0.07, hspace=0.45)
+               ["шаг снизил вероятность лучшего действия", "шаг повысил вероятность лучшего действия"],
+               loc="upper left", bbox_to_anchor=(0.005, 0.845), ncol=2, frameon=False, fontsize=12, handlelength=1.2)
+    fig.subplots_adjust(left=0.075, right=0.99, top=0.77, bottom=0.07, hspace=0.45)
     fig.savefig(OUT / "baseline_effect.png", dpi=DPI)
     plt.close(fig)
     from PIL import Image                              # палитра на 256 цветов: файл в 2–3 раза меньше, на глаз без разницы
