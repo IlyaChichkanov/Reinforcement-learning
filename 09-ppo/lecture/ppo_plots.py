@@ -3,6 +3,8 @@
 Читать этот файл не обязательно: всё, что нужно на лекции, показано картинками.
 Рисовальщики принимают ax=None, рисуют и возвращают ax.
 
+    draw_pg_step(weights=(10, 2, -10), lr=0.02)
+        повторение: один шаг градиента стратегии — вероятности четырёх действий до шага и после, по панели на вес
     plot_rho(trace, passes=(1, 10), eps=0.2)
         насколько изменилась стратегия: по строке на число проходов, точка — шаг куска; красные точки вышли за коридор;
         подписаны два шага, где вероятность сильнее всего выросла и сильнее всего упала. trace — словарь trace_rho
@@ -52,9 +54,36 @@ def _passes_label(k):
 
 
 def _extremes(trace):
-    """Два шага куска: где за все проходы вероятность сыгранного действия сильнее всего выросла и где сильнее всего упала."""
+    """Два шага куска: где за все проходы вероятность выбранного действия сильнее всего выросла и где сильнее всего упала."""
     last = trace["rho"][-1]
     return int(last.argmax()), int(last.argmin())
+
+
+def draw_pg_step(weights=(10, 2, -10), lr=0.02):
+    """Один шаг градиента стратегии в одном состоянии. До шага все четыре действия по 25 %; выбран главный двигатель;
+    шаг по loss = −вес · log π(главный двигатель) с шагом обучения lr. Сеть в этом состоянии для наглядности —
+    четыре числа-предпочтения, из которых softmax делает вероятности. По панели на каждый вес; возвращает панели."""
+    fig, axes = plt.subplots(1, len(weights), figsize=(12.5, 4.1), sharey=True)
+    before, x = np.full(4, 0.25), np.arange(4)
+    for ax, w in zip(np.atleast_1d(axes), weights):
+        z = lr * w * (np.eye(4)[2] - before)                 # градиент log π(главный) по предпочтениям: e_главный − π
+        after = np.exp(z) / np.exp(z).sum()
+        ax.bar(x - 0.2, 100 * before, width=0.38, color="#D0D0D0", label="до шага")
+        ax.bar(x + 0.2, 100 * after, width=0.38, color=C_AGENT, label="после шага")
+        ax.text(2 + 0.2, 100 * max(after[2], 0.25) + 0.8, f"{100 * after[2]:.1f} %", ha="center", va="bottom",
+                fontsize=12.5, weight="bold")
+        sign = f"{w:+d}".replace("-", "−")                    # типографский минус в подписи
+        ax.set_title(f"вес {sign}: главный двигатель 25 → {100 * after[2]:.1f} %,\n"
+                     f"каждое другое действие 25 → {100 * after[0]:.1f} %", fontsize=12.5)
+        ax.set_xticks(x)
+        ax.set_xticklabels([name.replace(" ", "\n", 1) for name in ACTION_NAMES], fontsize=12)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_ylim(0, 35)
+    axes[0].set_ylabel("вероятность, %", fontsize=12.5)
+    axes[0].legend(fontsize=12, loc="upper left", frameon=False)
+    fig.suptitle("Выбран главный двигатель: один шаг градиента при трёх разных весах", fontsize=13.5, y=1.02)
+    fig.tight_layout()
+    return axes
 
 
 def plot_rho(trace, passes=(1, 10), eps=0.2, seed=0):
@@ -89,7 +118,7 @@ def plot_rho(trace, passes=(1, 10), eps=0.2, seed=0):
             bbox=dict(facecolor="white", edgecolor="none", pad=1.5))
     ax.set_yticks(range(len(passes))); ax.set_yticklabels([_passes_label(k) for k in passes], fontsize=12.5)
     ax.set_ylim(-0.6, len(passes) - 0.3 + (0.75 if marked else 0)); ax.set_xlim(0, 3)
-    ax.set_xlabel(r"$\rho$ — во сколько раз изменилась вероятность сыгранного действия", fontsize=12.5)
+    ax.set_xlabel(r"$\rho$ — во сколько раз изменилась вероятность выбранного действия", fontsize=12.5)
     ax.tick_params(axis="x", labelsize=11); ax.grid(axis="x", alpha=0.3)
     fig.tight_layout()
     return ax
@@ -214,7 +243,7 @@ def plot_lander_steps(runs, ax=None, title="", window=100):
 
 
 def draw_ppo_scheme(ax=None):
-    """Одно обновление PPO: кусок играется один раз, а проходов по нему несколько."""
+    """Одно обновление PPO: кусок собирается один раз, а проходов по нему несколько."""
     if ax is None:
         _, ax = plt.subplots(figsize=(14, 4.6))
     _box(ax, 0.0, 2.2, 2.6, 1.1, "среда:\nлунный модуль", C_ENV, size=12.5, weight="bold")
@@ -231,7 +260,7 @@ def draw_ppo_scheme(ax=None):
     ax.text(13.0, 1.05, "10 проходов по одному куску", ha="center", va="center", fontsize=12.5, color=C_AGENT,
             weight="bold")
     _arrow(ax, (11.4, 3.5), (1.3, 3.5), C_AGENT, rad=0.12, lw=1.8)
-    ax.text(6.4, 4.0, "после всех проходов стратегия идёт играть следующий кусок", ha="center", fontsize=12, color=C_AGENT)
-    ax.text(5.1, 1.5, "кусок сыгран один раз — шаги в среде тратятся только здесь", ha="center", fontsize=12, color=C_ACCENT)
+    ax.text(6.4, 4.0, "после всех проходов стратегия собирает следующий кусок", ha="center", fontsize=12, color=C_AGENT)
+    ax.text(5.1, 1.5, "кусок собран один раз — шаги в среде тратятся только здесь", ha="center", fontsize=12, color=C_ACCENT)
     ax.set_xlim(-0.3, 15.2); ax.set_ylim(0.8, 4.4); ax.axis("off")
     return ax

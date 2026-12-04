@@ -19,7 +19,7 @@ STEPS = 1_000_000          # шагов в среде на один запуск
 
 
 def train(seed, steps=STEPS, n=2048, epochs=10, eps=0.2, clip=True):
-    # кусок играется один раз, потом по нему делается epochs проходов; clip=False — то же, но без обрезки
+    # кусок собирается один раз, потом по нему делается epochs проходов; clip=False — то же, но без обрезки
     # кусок — до n шагов, но кончается вместе с эпизодом (у модуля эпизод не длиннее 1000 шагов)
     rng, env = np.random.default_rng(seed), make_lander()
     actor, critic = make_net(4, seed), make_net(1, seed + 1000)
@@ -28,7 +28,7 @@ def train(seed, steps=STEPS, n=2048, epochs=10, eps=0.2, clip=True):
     played, total, history = 0, 0.0, []
     s, _ = env.reset(seed=seed * 10_000)
     while played < steps:
-        # ← новое: collect запоминает ещё и log π сыгранных действий — logp_old
+        # ← новое: collect запоминает ещё и log π выбранных действий — logp_old
         states, actions, rewards, logp_old, s, terminated, truncated = collect(actor, env, s, rng, n)
         tail = 0.0 if terminated else critic(torch.as_tensor(s)).item()
         G = torch.as_tensor(returns_to_go(rewards, tail=tail), dtype=torch.float32)
