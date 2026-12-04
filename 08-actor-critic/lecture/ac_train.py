@@ -17,6 +17,8 @@ STEPS = 1_000_000          # шагов в среде на один запуск
 
 def train_reinforce(seed, steps=STEPS):
     # REINFORCE лекции 5: вес действия G_t − b, где b — средний G_t всех прошлых шагов
+    # функции лекции 5 переписаны на 4 действия и лежат в ac_core.py; в отличие от лекции 5, вес не умножается на γ^t:
+    # у модуля сотни шагов, а 0.99^300 ≈ 0.05 — поздние шаги почти не учились бы
     rng, env, actor = np.random.default_rng(seed), make_lander(), make_net(4, seed)
     opt = torch.optim.Adam(actor.parameters(), lr=0.001)
     b, count, played, history = 0.0, 0, 0, []                             # played — сколько шагов в среде сыграно
