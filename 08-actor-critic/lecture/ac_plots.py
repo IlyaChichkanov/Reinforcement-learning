@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Rectangle
 
 C_AGENT, C_ENV, C_REWARD, C_ACCENT, C_GREY = "#4C72B0", "#55A868", "#DD8452", "#C44E52", "#888888"
-ACTIONS = ("ничего", "левый\nдвигатель", "главный\nдвигатель", "правый\nдвигатель")
+ACTIONS = ("ничего\nне делать", "включить\nлевый\nдвигатель", "включить\nглавный\nдвигатель", "включить\nправый\nдвигатель")
 COLOURS = {"REINFORCE": C_GREY, "актор-критик": C_ACCENT, "критик": C_AGENT, "DQN": C_ENV}      # порядок важен: первое совпадение
 
 
