@@ -22,8 +22,10 @@
                                           "plain10" (10 проходов без клиппинга), "ppo" или "cont" (непрерывный модуль);
                                           история — массив «эпизоды × 2»: (шагов в среде сделано, сумма наград эпизода)
     load_nets()                           стратегия-сеть и критик, обученные на прошлой лекции (из файла результатов)
-    measure_rho(epochs, clip)             опыт: один кусок (эпизод), epochs проходов по нему -> ρ каждого шага
-    print_runs(name, histories)           сводка варианта по запускам
+    trace_rho(epochs, clip)               опыт: один кусок (эпизод), epochs проходов по нему; ρ каждого шага после каждого
+                                          прохода, а ещё старые вероятности, действия и веса — словарь (см. функцию)
+    measure_rho(epochs, clip)             то же, но только ρ после последнего прохода
+    print_runs(name, histories)           сводка варианта по запускам, две строки
     steps_to_land(history, level, window) сколько шагов в среде сделано, когда среднее window эпизодов впервые достигло level
 """
 import sys
@@ -111,14 +113,17 @@ def load_runs(kind):
 
 
 def print_runs(name, histories):
-    """Сводка варианта по запускам: среднее последних 100 эпизодов и сколько шагов ушло до среднего 200."""
+    """Сводка варианта по запускам, две строки: чем обучение закончилось и в скольких запусках модуль научился садиться
+    (скользящее среднее 100 эпизодов дошло до 200 хотя бы раз — и осталось ли оно таким в конце)."""
     last = np.array([history[-100:, 1].mean() for history in histories])
     landed = sorted(round(steps / 1000) for steps in map(steps_to_land, histories) if steps is not None)
     print(name)
-    print(f"    среднее последних 100 эпизодов: {last.mean():.0f}; по запускам: {' '.join(f'{x:.0f}' for x in np.sort(last))};"
-          f" не меньше 200 — в {(last >= 200).sum()} из {len(last)}")
-    print(f"    до среднего 200 дошли {len(landed)} из {len(last)} запусков"
-          + (f", шагов в среде, тыс.: {' '.join(map(str, landed))}" if landed else ""))
+    print(f"    итог обучения: {last.mean():.0f} (среднее последних 100 эпизодов; по запускам от {last.min():.0f}"
+          f" до {last.max():.0f})")
+    print(f"    посадка (среднее 200): хотя бы раз — {len(landed)} из {len(last)} запусков"
+          + (f" (за {landed[0]}–{landed[-1]} тыс. шагов)" if len(landed) > 1 else
+             f" (за {landed[0]} тыс. шагов)" if landed else "")
+          + f", в конце — {(last >= 200).sum()} из {len(last)}")
 
 
 def load_nets():
@@ -132,10 +137,16 @@ def load_nets():
     return actor, critic
 
 
-def measure_rho(epochs=10, clip=False, eps=0.2, seed=0, n=2048, lr=3e-4, lr_c=1e-3, gamma=0.99):
-    """Опыт раздела 1: взять обученную стратегию, сыграть ею один кусок (эпизод), сделать по нему epochs проходов
-    и посмотреть, во сколько раз изменилась вероятность каждого сыгранного действия: ρ = π_новая(a|s) / π_старая(a|s).
-    Шаг обучения тот же, что в train: это ровно первое обновление train, только сети уже обучены."""
+def trace_rho(epochs=10, clip=False, eps=0.2, seed=0, n=2048, lr=3e-4, lr_c=1e-3, gamma=0.99):
+    """Опыт разделов 1 и 2: взять стратегию, обученную на прошлой лекции, сыграть ею один кусок (эпизод), сделать по нему
+    epochs проходов и после каждого записать, во сколько раз изменилась вероятность каждого сыгранного действия:
+    ρ = π_новая(a|s) / π_старая(a|s). Шаг обучения тот же, что в train: это первое обновление train, только сети обучены.
+
+    Возвращает словарь:
+        rho        массив (epochs + 1) × (шагов в куске): строка k — ρ после k проходов (строка 0 — единицы)
+        p_old      вероятности сыгранных действий у старой стратегии
+        actions    сыгранные действия: 0 — ничего, 1 — левый, 2 — главный, 3 — правый двигатель
+        advantage  веса действий A_t"""
     actor, critic = load_nets()                                        # каждый вызов начинает с одних и тех же весов
     rng, env = np.random.default_rng(seed), make_lander()
     opt = torch.optim.Adam([{"params": actor.parameters(), "lr": lr},
@@ -146,6 +157,7 @@ def measure_rho(epochs=10, clip=False, eps=0.2, seed=0, n=2048, lr=3e-4, lr_c=1e
     G = torch.as_tensor(returns_to_go(rewards, gamma, tail=tail), dtype=torch.float32)
     states, actions, logp_old = torch.as_tensor(states), torch.as_tensor(actions), torch.as_tensor(logp_old)
     advantage = (G - critic(states).squeeze(1)).detach()
+    rho = [np.ones(len(actions))]
     for _ in range(epochs):
         ratio = torch.exp(log_probs_of(actor, states, actions) - logp_old)
         terms = ratio * advantage
@@ -153,5 +165,12 @@ def measure_rho(epochs=10, clip=False, eps=0.2, seed=0, n=2048, lr=3e-4, lr_c=1e
             terms = torch.min(terms, ratio.clamp(1 - eps, 1 + eps) * advantage)
         loss = -terms.mean() + ((G - critic(states).squeeze(1)) ** 2).mean()
         opt.zero_grad(); loss.backward(); opt.step()
-    with torch.no_grad():
-        return torch.exp(log_probs_of(actor, states, actions) - logp_old).numpy()
+        with torch.no_grad():                                          # запись не меняет ни сети, ни оптимизатор
+            rho.append(torch.exp(log_probs_of(actor, states, actions) - logp_old).numpy())
+    return {"rho": np.array(rho), "p_old": logp_old.exp().numpy(), "actions": actions.numpy(),
+            "advantage": advantage.numpy()}
+
+
+def measure_rho(epochs=10, clip=False, **settings):
+    """ρ каждого шага куска после epochs проходов — последняя строка trace_rho."""
+    return trace_rho(epochs, clip, **settings)["rho"][-1]

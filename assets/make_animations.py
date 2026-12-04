@@ -949,7 +949,43 @@ def lander_ppo(seed=0, episode_seed=100_000, every=8):
     plt.close(fig)
 
 
-ALL.update({"lander_ppo_results": lander_ppo_results, "lander_ppo": lander_ppo})
+def lander_ppo_variants(seed=0, episode_seed=100_000, every=8, limit=440):
+    """Лекция 9: один и тот же старт, три обученные стратегии — один проход, 10 проходов без клиппинга и PPO.
+    У всех трёх запуск seed (не подобран). Действия — самые вероятные. Показаны первые limit шагов: столько нужно PPO,
+    чтобы сесть; модуль, который не садится, летает с работающими двигателями все 1000 шагов — так и сказано в заголовке."""
+    sys.path.insert(0, str(ROOT / "09-ppo" / "lecture"))
+    from ppo_core import make_net, play_frames
+    names = {"plain1": "один проход", "plain10": "10 проходов без клиппинга", "ppo": "PPO: 10 проходов с клиппингом"}
+    shown = []
+    for kind in ("plain1", "plain10", "ppo"):
+        actor = make_net(4, seed); actor.load_state_dict(_ppo_trained(kind, seed)[1])
+        frames, total, timeout = play_frames(actor, seed=episode_seed)
+        shown.append((names[kind], frames, total, timeout))
+        print(f"{kind} (запуск {seed}): {len(frames) - 1} шагов, сумма наград {total:.0f}, время вышло: {timeout}")
+    longest = min(limit, max(len(frames) for _, frames, _, _ in shown))
+    steps = list(range(0, longest, every)) + [longest - 1] * 12
+    fig, axes = plt.subplots(1, 3, figsize=(14, 3.8))
+    fig.subplots_adjust(left=0.005, right=0.995, bottom=0.01, top=0.85, wspace=0.03)   # кадры с равным масштабом:
+                                                                                         # tight_layout здесь «прыгает»
+
+    def frame(i):
+        k = steps[i]
+        for ax, (name, frames, total, timeout) in zip(axes, shown):
+            ax.clear(); ax.imshow(frames[min(k, len(frames) - 1)]); ax.axis("off")
+            score = f"{total:.0f}".replace("-", "−")
+            if k >= len(frames) - 1:
+                title, colour = f"{name}\nсел, сумма наград {score}", C_ENV if total >= 200 else C_ACCENT
+            elif k == longest - 1 and timeout:
+                title, colour = f"{name}\nвремя вышло (1000 шагов), сумма {score}", C_ACCENT
+            else:
+                title, colour = f"{name}\nшаг {k}", "k"
+            ax.set_title(title, fontsize=12.5, color=colour, weight="normal" if colour == "k" else "bold")
+
+    _save(FuncAnimation(fig, frame, frames=len(steps), interval=100), "lander_ppo_variants", fps=9)
+    plt.close(fig)
+
+
+ALL.update({"lander_ppo_results": lander_ppo_results, "lander_ppo": lander_ppo, "lander_ppo_variants": lander_ppo_variants})
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(ALL)

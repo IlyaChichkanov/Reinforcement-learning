@@ -20,6 +20,7 @@ STEPS = 1_000_000          # шагов в среде на один запуск
 
 def train(seed, steps=STEPS, n=2048, epochs=10, eps=0.2, clip=True):
     # кусок играется один раз, потом по нему делается epochs проходов; clip=False — то же, но без обрезки
+    # кусок — до n шагов, но кончается вместе с эпизодом (у модуля эпизод не длиннее 1000 шагов)
     rng, env = np.random.default_rng(seed), make_lander()
     actor, critic = make_net(4, seed), make_net(1, seed + 1000)
     opt = torch.optim.Adam([{"params": actor.parameters(), "lr": 0.0003},
