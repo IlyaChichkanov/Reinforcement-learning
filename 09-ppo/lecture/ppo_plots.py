@@ -3,8 +3,8 @@
 Читать этот файл не обязательно: всё, что нужно на лекции, показано картинками.
 Рисовальщики принимают ax=None, рисуют и возвращают ax.
 
-    draw_pg_step(weights=(10, 2, -10), lr=0.02)
-        повторение: один шаг градиента стратегии — вероятности четырёх действий до шага и после, по панели на вес
+    draw_pg_step(lr=0.02, episode=EPISODE_EXAMPLE, zoom=(2, 41, 97))
+        повторение: эпизод (шаг, выбранное действие, вес) и три его шага крупно — вероятности до обновления и после
     plot_rho(trace, passes=(1, 10), eps=0.2)
         насколько изменилась стратегия: по строке на число проходов, точка — шаг куска; красные точки вышли за коридор;
         подписаны два шага, где вероятность сильнее всего выросла и сильнее всего упала. trace — словарь trace_rho
@@ -59,30 +59,67 @@ def _extremes(trace):
     return int(last.argmax()), int(last.argmin())
 
 
-def draw_pg_step(weights=(10, 2, -10), lr=0.02):
-    """Один шаг градиента стратегии в одном состоянии. До шага все четыре действия по 25 %; выбран главный двигатель;
-    шаг по loss = −вес · log π(главный двигатель) с шагом обучения lr. Сеть в этом состоянии для наглядности —
-    четыре числа-предпочтения, из которых softmax делает вероятности. По панели на каждый вес; возвращает панели."""
-    fig, axes = plt.subplots(1, len(weights), figsize=(12.5, 4.1), sharey=True)
+# пример эпизода для повторения: (шаг, действие, вес); None — пропущенные шаги «…»; числа для примера
+EPISODE_EXAMPLE = ((1, 0, 3), (2, 2, 10), (3, 1, -1), None, (41, 2, 2), None, (97, 2, -10), None)
+
+
+def draw_pg_step(lr=0.02, episode=EPISODE_EXAMPLE, zoom=(2, 41, 97)):
+    """Повторение: что делает слагаемое одного шага эпизода.
+    Сверху — эпизод (числа для примера): на каждом шаге модуль выбирает действие, у каждого шага свой вес;
+    рамка синяя при весе > 0, красная при весе < 0; шаги из zoom выделены. Снизу — эти шаги крупно: в состоянии шага
+    до обновления все четыре действия по 25 %, шаг по loss = −вес · log π(выбранного действия) с шагом обучения lr
+    (сеть в состоянии для наглядности — четыре числа-предпочтения, из которых softmax делает вероятности).
+    Возвращает нижние панели в порядке zoom."""
+    fig = plt.figure(figsize=(13.5, 7.6), dpi=85)        # dpi 85: в Colab картинку всё равно сжимает до ширины ячейки
+    grid = fig.add_gridspec(2, len(zoom), height_ratios=[1.0, 2.4], hspace=0.9)
+    top = fig.add_subplot(grid[0, :])
+    gap = 1.14
+    for i, item in enumerate(episode):
+        x0 = i * gap
+        if item is None:
+            top.text(x0 + 0.5, 0.5, "…", ha="center", va="center", fontsize=22, color=C_GREY)
+            continue
+        step, action, weight = item
+        big = step in zoom
+        top.add_patch(FancyBboxPatch((x0, 0.04), 1.0, 0.92, boxstyle="round,pad=0.0,rounding_size=0.08",
+                                     facecolor="#EEF2F8" if big else "#ffffff",
+                                     edgecolor=C_AGENT if weight > 0 else C_ACCENT, lw=3.2 if big else 1.5))
+        sign = f"{weight:+d}".replace("-", "−")
+        top.text(x0 + 0.5, 0.5, f"шаг {step}\n{ACTION_NAMES[action].replace(' ', chr(10), 1)}\nвес {sign}",
+                 ha="center", va="center", fontsize=12, weight="bold" if big else "normal", linespacing=1.25)
+    top.set_xlim(-0.05, len(episode) * gap - 0.1)
+    top.set_ylim(0, 1)
+    top.axis("off")
+    top.set_title("Эпизод: на каждом шаге модуль выбирает действие, у каждого шага свой вес (числа для примера)",
+                  fontsize=13.5, loc="left", pad=10)
+    top.text(0, -0.2, "Три выделенных шага крупно — что делает слагаемое одного шага.\n"
+             "В состоянии шага до обновления все четыре действия по 25 %:", transform=top.transAxes,
+             fontsize=13, va="top", linespacing=1.4)
+
+    steps = {item[0]: item for item in episode if item is not None}
+    axes = [fig.add_subplot(grid[1, k]) for k in range(len(zoom))]
     before, x = np.full(4, 0.25), np.arange(4)
-    for ax, w in zip(np.atleast_1d(axes), weights):
-        z = lr * w * (np.eye(4)[2] - before)                 # градиент log π(главный) по предпочтениям: e_главный − π
+    for ax, step in zip(axes, zoom):
+        _, action, weight = steps[step]
+        z = lr * weight * (np.eye(4)[action] - before)     # градиент log π(выбранного) по предпочтениям: e_a − π
         after = np.exp(z) / np.exp(z).sum()
+        other = (action + 1) % 4
         ax.bar(x - 0.2, 100 * before, width=0.38, color="#D0D0D0", label="до шага")
         ax.bar(x + 0.2, 100 * after, width=0.38, color=C_AGENT, label="после шага")
-        ax.text(2 + 0.2, 100 * max(after[2], 0.25) + 0.8, f"{100 * after[2]:.1f} %", ha="center", va="bottom",
-                fontsize=12.5, weight="bold")
-        sign = f"{w:+d}".replace("-", "−")                    # типографский минус в подписи
-        ax.set_title(f"вес {sign}: главный двигатель 25 → {100 * after[2]:.1f} %,\n"
-                     f"каждое другое действие 25 → {100 * after[0]:.1f} %", fontsize=12.5)
+        ax.text(action + 0.2, 100 * max(after[action], 0.25) + 0.8, f"{100 * after[action]:.1f} %", ha="center",
+                va="bottom", fontsize=12.5, weight="bold")
+        sign = f"{weight:+d}".replace("-", "−")
+        ax.set_title(f"шаг {step}, вес {sign}\n{ACTION_NAMES[action]}: 25 → {100 * after[action]:.1f} %\n"
+                     f"каждое другое действие: 25 → {100 * after[other]:.1f} %", fontsize=12.5, linespacing=1.3)
         ax.set_xticks(x)
         ax.set_xticklabels([name.replace(" ", "\n", 1) for name in ACTION_NAMES], fontsize=12)
+        ax.set_ylim(0, 35)
         ax.spines[["top", "right"]].set_visible(False)
-    axes[0].set_ylim(0, 35)
+    for ax in axes[1:]:
+        ax.set_yticklabels([])
     axes[0].set_ylabel("вероятность, %", fontsize=12.5)
     axes[0].legend(fontsize=12, loc="upper left", frameon=False)
-    fig.suptitle("Выбран главный двигатель: один шаг градиента при трёх разных весах", fontsize=13.5, y=1.02)
-    fig.tight_layout()
+    fig.subplots_adjust(left=0.06, right=0.99, top=0.93, bottom=0.09, wspace=0.1)
     return axes
 
 
