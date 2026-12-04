@@ -82,7 +82,7 @@ def plot_rho(trace, passes=(1, 10), eps=0.2, seed=0):
         rho, p_old = trace["rho"][-1][step], trace["p_old"][step]
         x = min(rho, 3)
         ax.scatter([x], [top], s=80, facecolor="none", edgecolor="k", lw=1.8, zorder=3)
-        ax.annotate(f"{ACTION_NAMES[trace['actions'][step]]}:\n{100 * p_old:.0f} % → {100 * p_old * rho:.0f} %",
+        ax.annotate(f"{ACTION_NAMES[trace['actions'][step]]}, шаг {step}:\n{100 * p_old:.0f} % → {100 * p_old * rho:.0f} %",
                     xy=(x, top + 0.06), xytext=(x, top + 0.55), ha="center", va="bottom", fontsize=12,
                     arrowprops=dict(arrowstyle="-", color="k", lw=1.2))
     ax.text(1, -0.5, f"коридор [{1 - eps:.1f}, {1 + eps:.1f}]", ha="center", va="center", fontsize=12,
@@ -137,7 +137,8 @@ def draw_thrust(mu=0.6, sigma=0.5, u=1.3, ax=None):
             weight="bold")
     ax.plot(x, height(x), color=C_AGENT, lw=3)
     ax.plot([mu, mu], [0, peak], color=C_AGENT, lw=1.5, ls="--")
-    ax.text(mu - 0.06, peak * 1.04, f"среднее $\\mu = {mu}$ — его выдаёт сеть", ha="right", va="bottom", fontsize=12)
+    ax.text(mu - 0.06, peak * 1.04, f"$\\mu = {mu}$ — вокруг этого значения\nсеть выбирает команду", ha="right", va="bottom",
+            fontsize=12)
     ax.annotate("", xy=(mu + sigma, height(mu + sigma)), xytext=(mu, height(mu + sigma)),
                 arrowprops=dict(arrowstyle="<->", color=C_AGENT, lw=1.6))
     ax.text(mu + sigma / 2 + 0.03, height(mu + sigma) * 0.93, f"разброс\n$\\sigma = {sigma}$", ha="center", va="top",
