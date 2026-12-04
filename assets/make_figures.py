@@ -1982,6 +1982,17 @@ def baseline_effect():
     return {k: {"mean": float(v.mean()), "down": float(100 * (v < 0).mean())} for k, v in sim.items()}
 
 
+
+def ac_scheme_tail():
+    """Схема актора-критика, которой заканчивается лекция 8 (draw_ac_scheme("tail") из ac_plots.py), картинкой —
+    для раздела «Повторение» лекции 9. Вложением с палитрой она в 2–3 раза легче, чем вывод ячейки."""
+    import sys
+    sys.path.insert(0, str(OUT.parent / "08-actor-critic" / "lecture"))
+    from ac_plots import draw_ac_scheme
+    draw_ac_scheme("tail")
+    plt.savefig(OUT / "ac_scheme_tail.png", dpi=110, bbox_inches="tight")
+    plt.close("all")
+
 if __name__ == "__main__":
     for fn in (agent_env_loop, ml_paradigms, rl_timeline, rl_origins, rl_taxonomy, mdp_gridworld, course_map, markov_chain, cem_loop,
                env_anatomy, wrapper_onion, reward_types, observation_vs_state, action_spaces, policy_types,
@@ -1990,6 +2001,6 @@ if __name__ == "__main__":
                recap_week2, model_vs_sample, running_mean, mc_vs_td, backup_diagrams, vi_vs_q_learning, eps_greedy,
                sarsa_vs_q, on_off_policy, value_based_map,
                ql_recap, update_shift, cliff_rules, max_bias, td_loss,
-               corridor_rules, lecture05_qr, lecture06_qr, baseline_effect):
+               corridor_rules, lecture05_qr, lecture06_qr, baseline_effect, ac_scheme_tail):
         fn()
         print("saved", fn.__name__)
