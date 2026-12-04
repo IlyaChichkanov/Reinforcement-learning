@@ -1,6 +1,6 @@
 """Три функции обучения лекции 9 — тот же текст, что в ячейках ноутбука (файл собирается вместе с ноутбуком).
 
-    train_a2c(seed, steps=STEPS, copies=8, n=16)
+    train_a2c(seed, steps=STEPS, copies=8, n=128)
         A2C: актор-критик лекции 8 (те же шаги обучения), кусок собирается в copies копиях среды по n шагов.
     train(seed, steps=STEPS, n=2048, epochs=10, eps=0.2, clip=True)
         дискретный модуль; epochs — сколько проходов по куску, clip — обрезать ли слагаемые шагов.
@@ -20,7 +20,7 @@ from ppo_core import (collect, collect_continuous, log_prob_normal, log_probs_of
 STEPS = 1_000_000          # шагов в среде на один запуск
 
 
-def train_a2c(seed, steps=STEPS, copies=8, n=16):
+def train_a2c(seed, steps=STEPS, copies=8, n=128):
     # A2C: актор-критик лекции 8, но кусок собирается сразу в нескольких копиях среды — по n шагов в каждой
     rng, actor, critic = np.random.default_rng(seed), make_net(4, seed), make_net(1, seed + 1000)
     opt = torch.optim.Adam([{"params": actor.parameters(), "lr": 0.0007},

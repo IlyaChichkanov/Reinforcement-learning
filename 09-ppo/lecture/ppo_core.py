@@ -30,6 +30,7 @@
     print_outside(plain, clipped)         доля шагов куска за коридором после каждого прохода: без клиппинга и с ним
     print_probs(adv, clip, probs)         строка примера раздела 4: вероятность выбранного действия после каждого прохода
     print_runs(name, histories)           сводка варианта по запускам, две строки
+    print_at_steps(name, histories, steps) где было обучение к steps шагам в среде — среднее последних 100 эпизодов
     steps_to_land(history, level, window) сколько шагов в среде сделано, когда среднее window эпизодов впервые достигло level
 """
 import sys
@@ -129,6 +130,14 @@ def print_runs(name, histories):
           + (f" (за {landed[0]}–{landed[-1]} тыс. шагов)" if len(landed) > 1 else
              f" (за {landed[0]} тыс. шагов)" if landed else "")
           + f", в конце — {(last >= 200).sum()} из {len(last)}")
+
+
+def print_at_steps(name, histories, steps):
+    """Где было обучение, когда сделано steps шагов в среде: среднее последних 100 эпизодов к этому моменту, по запускам."""
+    last = np.array([history[history[:, 0] <= steps][-100:, 1].mean() for history in histories])
+    print(name)
+    print(f"    к {steps // 1000} тысячам шагов в среде: {last.mean():.0f} (среднее последних 100 эпизодов; по запускам от "
+          f"{last.min():.0f} до {last.max():.0f})")
 
 
 def load_nets():
