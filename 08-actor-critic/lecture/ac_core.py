@@ -21,9 +21,9 @@
 
 Обвязка опытов:
 
-    print_runs(name, histories)           сводка варианта по запускам, три строки: среднее последних 100 эпизодов;
-                                          в скольких запусках скользящее среднее дошло до 200 и за сколько шагов;
-                                          доля последних эпизодов, кончившихся по времени
+    print_runs(name, histories)           сводка варианта по запускам, две строки: итог обучения (среднее последних
+                                          100 эпизодов) и посадка — в скольких запусках среднее 200 было хотя бы раз
+                                          и в скольких осталось в конце
     steps_to_land(history, level=200, window=100)
                                           сколько шагов в среде сделано, когда среднее window эпизодов впервые достигло level
     measure_actions(actor, seed, t, repeats=300)
@@ -113,16 +113,17 @@ def steps_to_land(history, level=200, window=100):
 
 
 def print_runs(name, histories):
-    """Сводка одного варианта обучения по запускам; histories — список историй. Печатает три строки."""
+    """Сводка варианта по запускам, две строки (как в лекции 9): чем обучение закончилось и в скольких запусках
+    модуль научился садиться (скользящее среднее 100 эпизодов дошло до 200 хотя бы раз — и осталось ли таким в конце)."""
     last = np.array([history[-100:, 1].mean() for history in histories])
     landed = sorted(round(steps / 1000) for steps in map(steps_to_land, histories) if steps is not None)
-    timeouts = sorted(round(100 * (np.diff(history[:, 0], prepend=0)[-100:] >= 1000).mean()) for history in histories)
     print(name)
-    print(f"    среднее последних 100 эпизодов: {last.mean():.0f}; по запускам: {' '.join(f'{x:.0f}' for x in np.sort(last))};"
-          f" не меньше 200 — в {(last >= 200).sum()} из {len(last)}")
-    print(f"    до среднего 200 дошли {len(landed)} из {len(last)} запусков"
-          + (f", шагов в среде, тыс.: {' '.join(map(str, landed))}" if landed else ""))
-    print(f"    время вышло (1000 шагов) в последних 100 эпизодах, % по запускам: {' '.join(map(str, timeouts))}")
+    print(f"    итог обучения: {last.mean():.0f} (среднее последних 100 эпизодов; по запускам от {last.min():.0f}"
+          f" до {last.max():.0f})")
+    print(f"    посадка (среднее 200): хотя бы раз — {len(landed)} из {len(last)} запусков"
+          + (f" (за {landed[0]}–{landed[-1]} тыс. шагов)" if len(landed) > 1 else
+             f" (за {landed[0]} тыс. шагов)" if landed else "")
+          + f", в конце — {(last >= 200).sum()} из {len(last)}")
 
 
 def measure_actions(actor, seed, t, repeats=300):

@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Rectangle
 
 C_AGENT, C_ENV, C_REWARD, C_ACCENT, C_GREY = "#4C72B0", "#55A868", "#DD8452", "#C44E52", "#888888"
-ACTIONS = ("ничего", "левый\nдвигатель", "главный\nдвигатель", "правый\nдвигатель")
+ACTIONS = ("ничего\nне делать", "включить\nлевый\nдвигатель", "включить\nглавный\nдвигатель", "включить\nправый\nдвигатель")
 COLOURS = {"REINFORCE": C_GREY, "актор-критик": C_ACCENT, "критик": C_AGENT, "DQN": C_ENV}      # порядок важен: первое совпадение
 
 
@@ -65,7 +65,7 @@ def draw_ac_scheme(stage="reinforce", ax=None):
     _box(ax, 12.6, 2.6, 3.0, 1.2, f"вес действия\n$G_t - {base}$", "k", size=13, weight="bold")
     _arrow(ax, (11.4, 3.2), (12.5, 3.2), "k")
     _arrow(ax, (14.1, 3.9), (10.9, 5.85), C_AGENT, rad=0.25, lw=2.6)
-    ax.text(14.9, 5.45, "шаг градиента:\nдействия с весом > 0\nстановятся вероятнее", ha="center", fontsize=11.5, color=C_AGENT, weight="bold")
+    ax.text(14.9, 5.45, "шаг градиента:\nвероятность действий\nс весом > 0 тянем вверх", ha="center", fontsize=11.5, color=C_AGENT, weight="bold")
     # с чем сравниваем G_t
     if stage == "reinforce":
         _box(ax, 9.2, 0.3, 3.8, 1.1, "$b$ — одно число:\nсредний $G_t$ всех шагов", C_GREY, face="#eeeeee", size=12.5)
@@ -124,19 +124,28 @@ def plot_returns(rewards, mark=None, gamma=0.99):
     for t in reversed(range(len(rewards))):
         acc = rewards[t] + gamma * acc; G[t] = acc
     steps = np.arange(len(rewards))
-    fig, axes = plt.subplots(2, 1, figsize=(12, 5.2), sharex=True, gridspec_kw=dict(height_ratios=[1, 1]))
-    axes[0].bar(steps, rewards, color=C_REWARD, width=1.0)
+    fig, axes = plt.subplots(2, 1, figsize=(12, 5.6), sharex=True, gridspec_kw=dict(height_ratios=[1, 1]))
+    top = 18                                                              # ось наград не растягиваем до +100
+    axes[0].bar(steps, np.minimum(rewards, top), color=C_REWARD, width=1.0)
     axes[0].axhline(0, color="k", lw=1)
+    axes[0].set_ylim(-4, top + 2)
     axes[0].set_ylabel("награда $r_t$", fontsize=12.5)
-    axes[0].set_title(f"эпизод из {len(rewards)} шагов: модуль сел, +100 на последнем шаге", fontsize=13)
+    axes[0].set_title(f"эпизод из {len(rewards)} шагов: награды по шагам (столбики выше {top} обрезаны)", fontsize=13)
+    for t in np.where(rewards > top)[0]:                                   # обрезанный столбик подписываем числом
+        axes[0].annotate(f"+{rewards[t]:.0f} за посадку", xy=(t, top), xytext=(t - len(rewards) * 0.03, top - 1),
+                         ha="right", va="top", fontsize=12, color=C_REWARD, weight="bold",
+                         arrowprops=dict(arrowstyle="-|>", color=C_REWARD, lw=1.6))
     axes[1].plot(steps, G, color=C_AGENT, lw=2.5)
     axes[1].axhline(0, color="k", lw=1)
     axes[1].set_ylabel("$G_t$", fontsize=14); axes[1].set_xlabel("шаг эпизода $t$", fontsize=12.5)
     axes[1].set_title("$G_t$ — сумма наград с шага $t$ до конца эпизода, с дисконтом $\\gamma = 0.99$", fontsize=13)
     if mark is not None:
         axes[0].axvspan(mark, len(rewards), color=C_AGENT, alpha=0.12)
-        axes[0].text((mark + len(rewards)) / 2, rewards.max() * 0.55, "сумма этих наград (с дисконтом)\nи есть $G_t$",
+        axes[0].text((mark + len(rewards)) / 2 - len(rewards) * 0.05, top * 0.62, "сумма этих наград (с дисконтом)\nи есть $G_t$",
                      ha="center", va="center", fontsize=12.5, color=C_AGENT, weight="bold")
+        axes[0].annotate(f"шаг {mark}: $r$ = {rewards[mark]:.1f}".replace("-", "−"), xy=(mark, rewards[mark]),
+                         xytext=(mark - len(rewards) * 0.04, top * 0.72), ha="right", va="center", fontsize=12,
+                         color=C_ACCENT, weight="bold", arrowprops=dict(arrowstyle="-|>", color=C_ACCENT, lw=1.4))
         for ax in axes:
             ax.axvline(mark, color=C_ACCENT, lw=1.8, ls="--")
         axes[1].plot([mark], [G[mark]], marker="o", ms=9, color=C_ACCENT)
@@ -199,7 +208,7 @@ def plot_lander_steps(runs, ax=None, title="", window=100, limit=None):
             ax.plot(grid / 1000, curves[-1], color=colour, lw=1, alpha=0.28)
         ax.plot(grid / 1000, np.mean(curves, axis=0), color=colour, lw=3.2, label=name)
     ax.axhline(200, color=C_GREY, lw=1.5, ls="--")
-    ax.text(0, 208, "200 и выше — модуль сел", ha="left", va="bottom", fontsize=11.5, color=C_GREY)
+    ax.text(0, 208, "средняя награда 200", ha="left", va="bottom", fontsize=11.5, color=C_GREY)
     ax.set_ylim(-250, 300)
     ax.set_xlabel("шагов в среде, тысяч", fontsize=12.5)
     ax.set_ylabel(f"сумма наград за эпизод,\nсреднее за {window} эпизодов", fontsize=12.5)

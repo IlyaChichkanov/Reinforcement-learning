@@ -1901,6 +1901,100 @@ def lecture06_qr():
     img = qrcode.make("https://ilyachichkanov.github.io/Reinforcement-learning/lecture06.html", box_size=8, border=2)
     img.resize((328, 328)).save(OUT / "lecture06_qr.png")
 
+
+BASELINE_Q = {"ничего не делать": -140.0, "включить левый двигатель": -130.0, "включить главный двигатель": -100.0,
+              "включить правый двигатель": -130.0}
+
+
+def simulate_baseline(seed=0, batches=20_000, n=20, lr=0.002, spread=30.0):
+    """Один шаг REINFORCE в одном состоянии: что даёт вычитание из G (шпаргалка по градиенту стратегии).
+
+    Сеть в этом состоянии — четыре логита, все действия по 25 %. Средний G после действия — BASELINE_Q,
+    сам G — это среднее плюс нормальный шум с разбросом spread. Батч — n шагов из этого состояния.
+    Для каждого из batches батчей делается один шаг по loss = −mean(вес · log π) с шагом обучения lr
+    и записывается, на сколько процентных пунктов изменилась вероятность лучшего действия «включить главный двигатель».
+    Возвращает {"b0": …, "bV": …, "bQ": …} — массивы изменений для весов G, G − V(s) и G − Q(s, a)."""
+    rng = np.random.default_rng(seed)
+    q = np.array(list(BASELINE_Q.values()))
+    pi = np.full(4, 0.25)
+    v = float(pi @ q)                                    # V(s) = Σ π(a) Q(s, a) = −125
+    out = {}
+    for name in ("b0", "bV", "bQ"):
+        change = np.empty(batches)
+        for i in range(batches):
+            a = rng.choice(4, size=n, p=pi)              # какие действия выбраны в батче
+            G = q[a] + spread * rng.standard_normal(n)
+            w = G if name == "b0" else (G - v if name == "bV" else G - q[a])
+            z = lr * (w[:, None] * (np.eye(4)[a] - pi)).mean(0)   # шаг по логитам: градиент log π = e_a − π
+            p = np.exp(z) / np.exp(z).sum()
+            change[i] = 100 * (p[2] - 0.25)
+        out[name] = change
+    return out
+
+
+def baseline_effect():
+    """Три гистограммы: как один шаг REINFORCE меняет вероятность лучшего действия при весе G, G − V(s) и G − Q(s, a)."""
+    sim = simulate_baseline()
+    rows = [("b0", "Без вычитания: вес = $G$ (все веса отрицательные, около −125)"),
+            ("bV", "Вычли общий уровень: вес = $G - V(s)$, где $V(s) = -125$"),
+            ("bQ", "Вычли у каждого действия своё среднее: вес = $G - Q(s, a)$")]
+    lo, hi, width = -1.6, 2.2, 0.05
+    edges = np.arange(lo, hi + width / 2, width)
+    shares = {k: 100 * np.histogram(np.clip(sim[k], lo + 1e-9, hi - 1e-9), bins=edges)[0] / len(sim[k]) for k, _ in rows}
+    ymax = max(s.max() for s in shares.values())
+    fig, axes = plt.subplots(3, 1, figsize=(11, 10), sharex=True, sharey=True)
+    for ax, (key, title) in zip(axes, rows):
+        d, share, left = sim[key], shares[key], edges[:-1]
+        ax.bar(left, share, width=width * 0.86, align="edge",
+               color=[C_ACCENT if x + width / 2 < 0 else C_AGENT for x in left])
+        ax.axvline(0, color=C_TEXT, lw=1.2)
+        m, down = d.mean(), 100 * (d < 0).mean()
+        ax.plot([m], [-0.11 * ymax], marker="^", ms=11, color=C_TEXT, clip_on=False, zorder=5)
+        ax.text(m + 0.06, -0.11 * ymax, "в среднем " + ("0" if abs(m) < 0.005 else f"{m:+.2f} п.п."),
+                va="center", fontsize=12, color=C_TEXT)
+        ax.set_title(title, loc="left", fontsize=13.5, pad=7, color=C_TEXT)
+        ax.text(0.995, 0.97, f"вероятность лучшего действия\nснизилась в {down:.0f} % батчей", transform=ax.transAxes,
+                ha="right", va="top", fontsize=13, color=C_TEXT, weight="bold", linespacing=1.3)
+        ax.grid(axis="y", color="#E6E6E6", lw=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color("#999999")
+        ax.tick_params(colors="#555555", labelsize=12)
+    axes[0].set_ylim(-0.22 * ymax, ymax * 1.08)
+    axes[1].set_ylabel("доля батчей, %", fontsize=12.5, color="#555555")
+    axes[-1].set_xlabel("на сколько п.п. изменилась вероятность лучшего действия за один шаг (было 25 %)", fontsize=12.5)
+    fig.suptitle("Один шаг REINFORCE в одном состоянии: что даёт вычитание из $G$", x=0.01, ha="left",
+                 fontsize=15, weight="bold", y=0.99)
+    means = [f"{name} {g:.0f}".replace("-", "−") for name, g in BASELINE_Q.items()]
+    fig.text(0.01, 0.955, "Симуляция: 20 000 батчей по 20 шагов. Сеть выбирает каждое из четырёх действий с вероятностью 25 %.\n"
+             f"Средний $G$ после действия: {means[0]}, {means[1]},\n{means[2]}, {means[3]}.\n"
+             "Лучшее действие — «включить главный двигатель». Разброс $G$ ±30.",
+             fontsize=12, color="#555555", va="top")
+    from matplotlib.patches import Patch
+    fig.legend([Patch(color=C_ACCENT), Patch(color=C_AGENT)],
+               ["шаг снизил вероятность лучшего действия", "шаг повысил вероятность лучшего действия"],
+               loc="upper left", bbox_to_anchor=(0.005, 0.845), ncol=2, frameon=False, fontsize=12, handlelength=1.2)
+    fig.subplots_adjust(left=0.075, right=0.99, top=0.77, bottom=0.07, hspace=0.45)
+    fig.savefig(OUT / "baseline_effect.png", dpi=DPI)
+    plt.close(fig)
+    from PIL import Image                              # палитра на 256 цветов: файл в 2–3 раза меньше, на глаз без разницы
+    Image.open(OUT / "baseline_effect.png").convert("RGB").quantize(256).save(OUT / "baseline_effect.png", optimize=True)
+    return {k: {"mean": float(v.mean()), "down": float(100 * (v < 0).mean())} for k, v in sim.items()}
+
+
+
+def ac_scheme_tail():
+    """Схема актора-критика, которой заканчивается лекция 8 (draw_ac_scheme("tail") из ac_plots.py), картинкой —
+    для раздела «Повторение» лекции 9. Вложением с палитрой она в 2–3 раза легче, чем вывод ячейки."""
+    import sys
+    sys.path.insert(0, str(OUT.parent / "08-actor-critic" / "lecture"))
+    from ac_plots import draw_ac_scheme
+    draw_ac_scheme("tail")
+    plt.savefig(OUT / "ac_scheme_tail.png", dpi=110, bbox_inches="tight")
+    plt.close("all")
+
 if __name__ == "__main__":
     for fn in (agent_env_loop, ml_paradigms, rl_timeline, rl_origins, rl_taxonomy, mdp_gridworld, course_map, markov_chain, cem_loop,
                env_anatomy, wrapper_onion, reward_types, observation_vs_state, action_spaces, policy_types,
@@ -1909,6 +2003,6 @@ if __name__ == "__main__":
                recap_week2, model_vs_sample, running_mean, mc_vs_td, backup_diagrams, vi_vs_q_learning, eps_greedy,
                sarsa_vs_q, on_off_policy, value_based_map,
                ql_recap, update_shift, cliff_rules, max_bias, td_loss,
-               corridor_rules, lecture05_qr, lecture06_qr):
+               corridor_rules, lecture05_qr, lecture06_qr, baseline_effect, ac_scheme_tail):
         fn()
         print("saved", fn.__name__)

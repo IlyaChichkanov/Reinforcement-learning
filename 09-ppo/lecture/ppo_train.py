@@ -1,5 +1,7 @@
-"""Две функции обучения лекции 9 — тот же текст, что в ячейках ноутбука (файл собирается вместе с ноутбуком).
+"""Три функции обучения лекции 9 — тот же текст, что в ячейках ноутбука (файл собирается вместе с ноутбуком).
 
+    train_a2c(seed, steps=STEPS, copies=8, n=128)
+        A2C: актор-критик лекции 8 (те же шаги обучения), кусок собирается в copies копиях среды по n шагов.
     train(seed, steps=STEPS, n=2048, epochs=10, eps=0.2, clip=True)
         дискретный модуль; epochs — сколько проходов по куску, clip — обрезать ли слагаемые шагов.
         Три варианта лекции: (epochs=1, clip=False), (epochs=10, clip=False), (epochs=10, clip=True) — это PPO.
@@ -7,19 +9,49 @@
         тот же PPO на непрерывном модуле (действие — два числа от −1 до 1).
 
 История — массив «эпизоды × 2»: (сколько шагов в среде сделано к концу эпизода, сумма наград эпизода).
-Нужен этот файл для assets/make_animations.py: по нему посчитан lander_ppo_results.npz.
+Нужен этот файл для assets/make_animations.py: по нему посчитаны lander_ppo_results.npz и lander_a2c_results.npz.
 """
 import numpy as np
 import torch
 
-from ppo_core import (collect, collect_continuous, log_prob_normal, log_probs_of, make_lander, make_net,
+from ppo_core import (collect, collect_continuous, log_prob_normal, log_probs_of, make_lander, make_net, play,
                       returns_to_go)
 
 STEPS = 1_000_000          # шагов в среде на один запуск
 
 
+def train_a2c(seed, steps=STEPS, copies=8, n=128):
+    # A2C: актор-критик лекции 8, но кусок собирается сразу в нескольких копиях среды — по n шагов в каждой
+    rng, actor, critic = np.random.default_rng(seed), make_net(4, seed), make_net(1, seed + 1000)
+    opt = torch.optim.Adam([{"params": actor.parameters(), "lr": 0.0007},
+                            {"params": critic.parameters(), "lr": 0.003}])               # шаги — как в лекции 8
+    envs = [make_lander() for _ in range(copies)]                                        # ← новое: копии среды
+    now = [env.reset(seed=seed * 10_000 + k)[0] for k, env in enumerate(envs)]           # ← новое: где сейчас каждая копия
+    totals, played, history = [0.0] * copies, 0, []
+    while played < steps:
+        batch_states, batch_actions, batch_G = [], [], []
+        for k, env in enumerate(envs):                                                    # ← новое: кусок из каждой копии
+            states, actions, rewards, now[k], terminated, truncated = play(actor, env, now[k], rng, n)
+            tail = 0.0 if terminated else critic(torch.as_tensor(now[k])).item()          # у каждой копии свой хвост
+            batch_states.append(states); batch_actions.append(actions)
+            batch_G.append(returns_to_go(rewards, tail=tail))
+            played += len(rewards); totals[k] += rewards.sum()
+            if terminated or truncated:                                                   # эпизод копии закончился
+                history.append((played, totals[k])); totals[k] = 0.0
+                now[k] = env.reset(seed=seed * 10_000 + len(history) + copies - 1)[0]       # новый старт, не как у других копий
+        states, actions = np.concatenate(batch_states), np.concatenate(batch_actions)     # ← новое: один батч из всех копий
+        G = torch.as_tensor(np.concatenate(batch_G), dtype=torch.float32)
+        V = critic(torch.as_tensor(states)).squeeze(1)                                    # дальше — как в лекции 8
+        weights = (G - V).detach()
+        loss_actor = -(weights * log_probs_of(actor, states, actions)).sum()
+        loss_critic = ((G - V) ** 2).sum()
+        loss = loss_actor + loss_critic
+        opt.zero_grad(); loss.backward(); opt.step()
+    return np.array(history), actor, critic
+
+
 def train(seed, steps=STEPS, n=2048, epochs=10, eps=0.2, clip=True):
-    # кусок играется один раз, потом по нему делается epochs проходов; clip=False — то же, но без обрезки
+    # кусок собирается один раз, потом по нему делается epochs проходов; clip=False — то же, но без обрезки
     # кусок — до n шагов, но кончается вместе с эпизодом (у модуля эпизод не длиннее 1000 шагов)
     rng, env = np.random.default_rng(seed), make_lander()
     actor, critic = make_net(4, seed), make_net(1, seed + 1000)
@@ -28,7 +60,7 @@ def train(seed, steps=STEPS, n=2048, epochs=10, eps=0.2, clip=True):
     played, total, history = 0, 0.0, []
     s, _ = env.reset(seed=seed * 10_000)
     while played < steps:
-        # ← новое: collect запоминает ещё и log π сыгранных действий — logp_old
+        # ← новое: collect запоминает ещё и log π выбранных действий — logp_old
         states, actions, rewards, logp_old, s, terminated, truncated = collect(actor, env, s, rng, n)
         tail = 0.0 if terminated else critic(torch.as_tensor(s)).item()
         G = torch.as_tensor(returns_to_go(rewards, tail=tail), dtype=torch.float32)
