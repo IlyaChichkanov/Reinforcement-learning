@@ -987,6 +987,48 @@ def lander_ppo_variants(seed=0, episode_seed=100_000, every=8, limit=440):
 
 ALL.update({"lander_ppo_results": lander_ppo_results, "lander_ppo": lander_ppo, "lander_ppo_variants": lander_ppo_variants})
 
+
+def _a2c_trained(seed, copies=8, n=128):
+    """Лекция 9, раздел 2: одно обучение A2C на лунном модуле кодом лекции (ppo_train.train_a2c).
+    Около 3 минут, результат — во временный файл. Возвращает (история, веса актора, веса критика)."""
+    import pickle, tempfile, torch
+    sys.path.insert(0, str(ROOT / "09-ppo" / "lecture"))
+    import ppo_train
+    cache = Path(tempfile.gettempdir()) / f"rl_lander_a2c_{copies}x{n}_{seed}.pkl"
+    if cache.exists():
+        return pickle.load(open(cache, "rb"))
+    torch.set_num_threads(1)
+    history, actor, critic = ppo_train.train_a2c(seed, copies=copies, n=n)
+    saved = (history, actor.state_dict(), critic.state_dict())
+    pickle.dump(saved, open(cache, "wb"))
+    return saved
+
+
+def lander_a2c_results(seeds=10):
+    """Лекция 9, раздел 2: файл lander_a2c_results.npz рядом с ppo_core.py — истории 10 обучений A2C (8 копий среды,
+    куски по 128 шагов), для сравнения истории актора-критика лекции 8 (одна копия) из lander_ac_results.npz и проверка:
+    A2C с одной копией (copies=1, n=128, запуск 0) — история должна совпасть с актором-критиком лекции 8 до числа."""
+    saved = {}
+    ac = np.load(ROOT / "08-actor-critic" / "lecture" / "lander_ac_results.npz")
+    for name in ac.files:
+        if name.startswith("ac_history_"):
+            saved[name] = ac[name]
+    histories = [_a2c_trained(seed)[0] for seed in range(seeds)]
+    for seed, history in enumerate(histories):
+        saved[f"a2c_history_{seed}"] = np.asarray(history, dtype=np.float32)
+    saved["a2c_check_history_0"] = np.asarray(_a2c_trained(0, copies=1, n=128)[0], dtype=np.float32)
+    assert np.array_equal(saved["a2c_check_history_0"], saved["ac_history_0"]), "A2C с одной копией разошёлся с лекцией 8"
+    for kind in ("ac", "a2c"):
+        last = np.array([saved[f"{kind}_history_{seed}"][-100:, 1].mean() for seed in range(seeds)])
+        print(f"{kind:4s} последние 100 эпизодов: среднее {last.mean():.0f}, по запускам {np.round(np.sort(last))},"
+              f" не меньше 200 — в {(last >= 200).sum()} из {seeds}")
+    path = ROOT / "09-ppo" / "lecture" / "lander_a2c_results.npz"
+    np.savez_compressed(path, **saved)
+    print(f"saved {path.relative_to(ROOT)}  {path.stat().st_size / 1024:.0f} KB")
+
+
+ALL.update({"lander_a2c_results": lander_a2c_results})
+
 if __name__ == "__main__":
     names = sys.argv[1:] or list(ALL)
     for n in names:

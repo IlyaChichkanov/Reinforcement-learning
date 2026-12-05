@@ -10,22 +10,27 @@
                                           log π старой стратегии, следующее состояние, terminated, truncated
     returns_to_go(rewards, gamma, tail)   G_t с хвостом (из лекции 8)
     log_probs_of(actor, states, actions)  log π(a_t | s_t) текущей стратегии (из лекции 8)
+    play(actor, env, s, rng, n)           кусок до n шагов без log π — сбор актора-критика лекции 8 (для A2C, раздел 2)
 
-Непрерывный вариант (раздел 5):
+Непрерывный вариант (раздел 6):
 
     log_prob_normal(mu, log_sigma, a)     логарифм плотности нормального распределения в точке a (сумма по числам действия)
     collect_continuous(actor, log_sigma, env, s, rng, n)    то же, что collect, но действие берётся из нормального распределения
 
-Сохранённые результаты (lander_ppo_results.npz) — чтобы ноутбук не обучал модуль заново:
+Сохранённые результаты (lander_ppo_results.npz и lander_a2c_results.npz) — чтобы ноутбук не обучал модуль заново:
 
-    load_runs(kind)                       истории обучения по запускам: kind — "plain1" (один проход),
-                                          "plain10" (10 проходов без клиппинга), "ppo" или "cont" (непрерывный модуль);
+    load_runs(kind)                       истории обучения по запускам: kind — "ac" (актор-критик лекции 8), "a2c",
+                                          "plain1" (один проход), "plain10" (10 проходов без клиппинга),
+                                          "ppo" или "cont" (непрерывный модуль);
                                           история — массив «эпизоды × 2»: (шагов в среде сделано, сумма наград эпизода)
     load_nets()                           стратегия-сеть и критик, обученные на прошлой лекции (из файла результатов)
     trace_rho(epochs, clip)               опыт: один кусок (эпизод), epochs проходов по нему; ρ каждого шага после каждого
                                           прохода, а ещё старые вероятности, действия и веса — словарь (см. функцию)
     measure_rho(epochs, clip)             то же, но только ρ после последнего прохода
+    print_outside(plain, clipped)         доля шагов куска за коридором после каждого прохода: без клиппинга и с ним
+    print_probs(adv, clip, probs)         строка примера раздела 4: вероятность выбранного действия после каждого прохода
     print_runs(name, histories)           сводка варианта по запускам, две строки
+    print_at_steps(name, histories, steps) где было обучение к steps шагам в среде — среднее последних 100 эпизодов
     steps_to_land(history, level, window) сколько шагов в среде сделано, когда среднее window эпизодов впервые достигло level
 """
 import sys
@@ -35,10 +40,11 @@ import numpy as np
 import torch
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "08-actor-critic" / "lecture"))
-from ac_core import log_probs_of, make_net, returns_to_go, steps_to_land  # noqa: E402,F401
+from ac_core import log_probs_of, make_net, play, returns_to_go, steps_to_land  # noqa: E402,F401
 import gymnasium as gym  # noqa: E402
 
 RESULTS = Path(__file__).with_name("lander_ppo_results.npz")
+A2C_RESULTS = Path(__file__).with_name("lander_a2c_results.npz")     # раздел 2: A2C и актор-критик лекции 8
 
 
 def make_lander(continuous=False, render=False):
@@ -63,7 +69,7 @@ def collect(actor, env, s, rng, n):
             np.array(logp_old, dtype=np.float32), s, terminated, truncated)
 
 
-# ------------------------------------------------------------------ непрерывные действия (раздел 5)
+# ------------------------------------------------------------------ непрерывные действия (раздел 6)
 
 def log_prob_normal(mu, log_sigma, a):
     """Логарифм плотности нормального распределения со средним mu и разбросом exp(log_sigma) в точке a."""
@@ -108,7 +114,7 @@ def play_frames(actor, seed, log_sigma=None):
 # ------------------------------------------------------------------ сохранённые результаты
 
 def load_runs(kind):
-    data = np.load(RESULTS)
+    data = np.load(A2C_RESULTS if kind in ("a2c", "ac") else RESULTS)
     return [data[name].astype(float) for name in sorted(k for k in data.files if k.startswith(f"{kind}_history_"))]
 
 
@@ -126,6 +132,14 @@ def print_runs(name, histories):
           + f", в конце — {(last >= 200).sum()} из {len(last)}")
 
 
+def print_at_steps(name, histories, steps):
+    """Где было обучение, когда сделано steps шагов в среде: среднее последних 100 эпизодов к этому моменту, по запускам."""
+    last = np.array([history[history[:, 0] <= steps][-100:, 1].mean() for history in histories])
+    print(name)
+    print(f"    к {steps // 1000} тысячам шагов в среде: {last.mean():.0f} (среднее последних 100 эпизодов; по запускам от "
+          f"{last.min():.0f} до {last.max():.0f})")
+
+
 def load_nets():
     """Стратегия-сеть и критик, обученные актором-критиком на прошлой лекции (веса лежат в файле результатов)."""
     data = np.load(RESULTS)
@@ -138,14 +152,14 @@ def load_nets():
 
 
 def trace_rho(epochs=10, clip=False, eps=0.2, seed=0, n=2048, lr=3e-4, lr_c=1e-3, gamma=0.99):
-    """Опыт разделов 2 и 3: взять стратегию, обученную на прошлой лекции, собрать ею один кусок (эпизод), сделать по нему
+    """Опыт разделов 3 и 4: взять стратегию, обученную на прошлой лекции, собрать ею один кусок (эпизод), сделать по нему
     epochs проходов и после каждого записать, во сколько раз изменилась вероятность каждого выбранного действия:
     ρ = π_новая(a|s) / π_старая(a|s). Шаг обучения тот же, что в train: это первое обновление train, только сети обучены.
 
     Возвращает словарь:
         rho        массив (epochs + 1) × (шагов в куске): строка k — ρ после k проходов (строка 0 — единицы)
         p_old      вероятности выбранных действий у старой стратегии
-        actions    выбранные действия: 0 — ничего, 1 — левый, 2 — главный, 3 — правый двигатель
+        actions    выбранные действия: 0 — ничего не делать, 1 — включить левый двигатель, 2 — включить главный, 3 — включить правый
         advantage  веса действий A_t"""
     actor, critic = load_nets()                                        # каждый вызов начинает с одних и тех же весов
     rng, env = np.random.default_rng(seed), make_lander()
@@ -174,3 +188,21 @@ def trace_rho(epochs=10, clip=False, eps=0.2, seed=0, n=2048, lr=3e-4, lr_c=1e-3
 def measure_rho(epochs=10, clip=False, **settings):
     """ρ каждого шага куска после epochs проходов — последняя строка trace_rho."""
     return trace_rho(epochs, clip, **settings)["rho"][-1]
+
+
+def print_probs(adv, clip, probs):
+    """Строка примера раздела 4: вероятность выбранного действия (в процентах) до обучения и после каждого прохода.
+    Перед первой строкой (вес +1, без клиппинга) печатает номера проходов."""
+    if adv > 0 and not clip:
+        print(f"{'проход:':<26}" + " ".join(f"{k:3d}" for k in range(len(probs))))
+    name = ("вес +1" if adv > 0 else "вес −1") + (", с клиппингом:" if clip else ", без клиппинга:")
+    print(f"{name:<26}" + " ".join(f"{100 * p:3.0f}" for p in probs))
+
+
+def print_outside(plain, clipped, eps=0.2):
+    """Опыт раздела 4 на настоящем куске: какая доля шагов вышла за коридор [1 − eps, 1 + eps] после каждого прохода —
+    без клиппинга и с ним (plain и clipped — результаты trace_rho на одном и том же куске)."""
+    print(f"{'проход:':<26}" + " ".join(f"{k:3d}" for k in range(1, len(plain["rho"]))))
+    for name, trace in (("без клиппинга, % шагов:", plain), ("с клиппингом, % шагов:", clipped)):
+        shares = [100 * np.mean((rho < 1 - eps) | (rho > 1 + eps)) for rho in trace["rho"][1:]]
+        print(f"{name:<26}" + " ".join(f"{x:3.0f}" for x in shares))
