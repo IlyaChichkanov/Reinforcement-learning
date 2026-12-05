@@ -71,7 +71,7 @@
 <tr>
 <td>10</td>
 <td>27.10</td>
-<td>PPO: учимся на одном куске несколько раз</td>
+<td>A2C (актор-критик на нескольких копиях среды) и PPO: учимся на одном куске несколько раз</td>
 <td><a href="09-ppo/lecture/lecture.ipynb">лекция</a> · <a href="cheatsheets/policy-gradient.md">шпаргалка по градиенту стратегии</a></td>
 </tr>
 <tr>
