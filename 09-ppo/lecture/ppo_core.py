@@ -74,6 +74,7 @@ def collect(actor, env, s, rng, n):
 def log_prob_normal(mu, log_sigma, a):
     """Логарифм плотности нормального распределения со средним mu и разбросом exp(log_sigma) в точке a."""
     sigma = log_sigma.exp()
+    # сумма по двигателям: колоколы независимы, плотности перемножаются, их логарифмы складываются
     return (-0.5 * ((a - mu) / sigma) ** 2 - log_sigma - 0.5 * np.log(2 * np.pi)).sum(dim=-1)
 
 
@@ -83,9 +84,10 @@ def collect_continuous(actor, log_sigma, env, s, rng, n):
     terminated = truncated = False
     for _ in range(n):
         with torch.no_grad():
-            mu = actor(torch.as_tensor(s))
+            mu = actor(torch.as_tensor(s))          # два числа: центр колокола для главного двигателя и для бокового
             a = mu + log_sigma.exp() * torch.as_tensor(rng.standard_normal(len(mu)), dtype=torch.float32)
-            logp = log_prob_normal(mu, log_sigma, a)
+            # у каждого двигателя своя случайная добавка; log_sigma — тоже два числа (своя ширина колокола)
+            logp = log_prob_normal(mu, log_sigma, a)  # одно число: log плотности для главного + для бокового
         s2, r, terminated, truncated, _ = env.step(np.clip(a.numpy(), -1, 1).astype(np.float32))
         states.append(s); actions.append(a.numpy()); rewards.append(r); logp_old.append(float(logp))
         s = s2
