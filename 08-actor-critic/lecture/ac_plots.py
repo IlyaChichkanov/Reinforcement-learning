@@ -161,7 +161,7 @@ def plot_returns(rewards, mark=None, gamma=0.99):
 
 def draw_action_kinds(probs, mu=0.35, sigma=0.25, played=0.62):
     """Что выдаёт стратегия-сеть: слева вероятности четырёх кнопок (настоящие числа состояния из раздела 2),
-    справа — среднее и разброс, когда действие это число (иллюстрация: mu, sigma, played — не из прогона)."""
+    справа — колокол, когда действие это число: среднее выдаёт сеть, разброс учится отдельно (иллюстрация: mu, sigma, played — не из прогона)."""
     fig, axes = plt.subplots(1, 2, figsize=(13, 3.9))
     probs = np.asarray(probs, dtype=float)
     axes[0].bar(range(4), probs, color=C_AGENT, width=0.62)
@@ -180,12 +180,12 @@ def draw_action_kinds(probs, mu=0.35, sigma=0.25, played=0.62):
                      arrowprops=dict(arrowstyle="<|-|>", color=C_ACCENT, lw=1.8))
     axes[1].text(mu, 0.5, "разброс $\\sigma$", ha="center", fontsize=12.5, color=C_ACCENT)
     axes[1].plot([played], [0], marker="o", ms=11, color=C_AGENT, clip_on=False)
-    axes[1].annotate(f"сыгранное действие:\nтяга {played}", xy=(played, 0.02), xytext=(-0.95, 0.5),
+    axes[1].annotate(f"выбранное действие:\nтяга {played}", xy=(played, 0.02), xytext=(-0.95, 0.5),
                      fontsize=12.5, color=C_AGENT, weight="bold", va="center",
                      arrowprops=dict(arrowstyle="-|>", color=C_AGENT, lw=1.8, connectionstyle="arc3,rad=-0.2"))
     axes[1].set_xlim(-1, 1); axes[1].set_ylim(0, 1.25); axes[1].set_yticks([])
     axes[1].set_xlabel("тяга главного двигателя: число от −1 до 1", fontsize=12.5)
-    axes[1].set_title("действие — число:\nсеть выдаёт среднее и разброс", fontsize=13)
+    axes[1].set_title("действие — число: сеть выдаёт среднее,\nразброс учится отдельно", fontsize=13)
     for ax in axes:
         ax.tick_params(labelsize=11); ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
