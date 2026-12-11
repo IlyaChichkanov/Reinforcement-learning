@@ -77,7 +77,7 @@
 <tr>
 <td>11</td>
 <td>03.11</td>
-<td>DDPG и TD3: от перехода среды к обучению</td>
+<td>DDPG и TD3: две сети для управления маятником</td>
 <td><a href="10-td3/lecture/lecture.ipynb">лекция</a></td>
 </tr>
 <tr>
