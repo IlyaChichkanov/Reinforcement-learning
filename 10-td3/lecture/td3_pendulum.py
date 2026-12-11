@@ -60,6 +60,24 @@ def actor_loss(actor, critic1, states):
     return -value(critic1, states, actions).mean()
 
 
+def update_critic(critic1, optimizer, states, actions, target, critic2=None):
+    loss = (value(critic1, states, actions) - target).square().mean()
+    if critic2 is not None:
+        loss += (value(critic2, states, actions) - target).square().mean()
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+
+
+def update_actor(actor, critic1, optimizer, states):
+    critic1.requires_grad_(False)
+    loss = actor_loss(actor, critic1, states)
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+    critic1.requires_grad_(True)
+
+
 def move_target(target, current):
     with torch.no_grad():
         for target_param, param in zip(target.parameters(), current.parameters()):
@@ -139,20 +157,11 @@ def train(method, seed, steps=BUDGET):
             states, actions, rewards, next_states, terminated = batch
             target = bellman_target(actor_target, critic1_target, critic2_target,
                                     next_states, rewards[:, None], terminated[:, None])
-            loss_critic = (value(critic1, states, actions) - target).square().mean()
-            if critic2 is not None:
-                loss_critic += (value(critic2, states, actions) - target).square().mean()
-            critic_opt.zero_grad()
-            loss_critic.backward()
-            critic_opt.step()
+            update_critic(critic1, critic_opt, states, actions, target, critic2=critic2)
 
             updates += 1
             if updates % delay == 0:
-                critic1.requires_grad_(False)
-                actor_opt.zero_grad()
-                actor_loss(actor, critic1, states).backward()
-                actor_opt.step()
-                critic1.requires_grad_(True)
+                update_actor(actor, critic1, actor_opt, states)
                 move_target(actor_target, actor)
                 move_target(critic1_target, critic1)
                 if critic2 is not None:
