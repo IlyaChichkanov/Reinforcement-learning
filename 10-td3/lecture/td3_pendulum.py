@@ -39,19 +39,37 @@ def value(critic, state, action):
     return critic(torch.cat((state, action), dim=-1))
 
 
+def to_tensors(transitions):
+    # Один столбец содержит данные одного вида из всех переходов.
+    columns = zip(*transitions)
+    states, actions, rewards, next_states, terminated = [
+        torch.as_tensor(np.asarray(column), dtype=torch.float32)
+        for column in columns
+    ]
+    # Награды и флаги, как оценки Q, имеют форму N × 1.
+    return states, actions, rewards[:, None], next_states, terminated[:, None]
+
+
+def ddpg_target(actor_target, critic_target, next_states, rewards, terminated):
+    with torch.no_grad():
+        next_actions = torque(actor_target, next_states)
+        future_q = value(critic_target, next_states, next_actions)
+        return rewards + 0.99 * (1.0 - terminated) * future_q
+
+
 def bellman_target(actor_target, critic1_target, critic2_target,
                    next_states, rewards, terminated):
     """Две ветки отличаются сглаживанием действия и минимумом оценок."""
+    if critic2_target is None:
+        return ddpg_target(actor_target, critic1_target, next_states, rewards, terminated)
     with torch.no_grad():
         next_actions = torque(actor_target, next_states)
-        if critic2_target is not None:
-            noise = (0.2 * LIMIT * torch.randn_like(next_actions)).clamp(
-                -0.5 * LIMIT, 0.5 * LIMIT)
-            next_actions = (next_actions + noise).clamp(-LIMIT, LIMIT)
+        noise = (0.2 * LIMIT * torch.randn_like(next_actions)).clamp(
+            -0.5 * LIMIT, 0.5 * LIMIT)
+        next_actions = (next_actions + noise).clamp(-LIMIT, LIMIT)
         next_q = value(critic1_target, next_states, next_actions)
-        if critic2_target is not None:
-            other_q = value(critic2_target, next_states, next_actions)
-            next_q = torch.minimum(next_q, other_q)
+        other_q = value(critic2_target, next_states, next_actions)
+        next_q = torch.minimum(next_q, other_q)
         return rewards + 0.99 * (1.0 - terminated) * next_q
 
 
@@ -152,11 +170,10 @@ def train(method, seed, steps=BUDGET):
             state, _ = env.reset()
 
         if step > 1_000:
-            batch = [torch.as_tensor(np.asarray(column), dtype=torch.float32)
-                     for column in zip(*samples.sample(replay, 64))]
-            states, actions, rewards, next_states, terminated = batch
+            transitions = samples.sample(replay, 64)
+            states, actions, rewards, next_states, terminated = to_tensors(transitions)
             target = bellman_target(actor_target, critic1_target, critic2_target,
-                                    next_states, rewards[:, None], terminated[:, None])
+                                    next_states, rewards, terminated)
             update_critic(critic1, critic_opt, states, actions, target, critic2=critic2)
 
             updates += 1
