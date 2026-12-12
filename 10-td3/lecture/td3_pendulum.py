@@ -21,6 +21,7 @@ from torch import nn
 LIMIT = 2.0
 BUDGET = 12_000
 EVAL_EVERY = 2_000
+WARMUP = 1_000
 TEST_SEEDS = tuple(range(10_000, 10_005))
 DEMO_SEED = 10_004
 RESULTS = Path(__file__).with_name("pendulum_results.json")
@@ -127,9 +128,64 @@ def evaluate(actor):
     return float(np.mean(returns)), demo
 
 
+def training_action(actor, state, exploration, step):
+    if step <= WARMUP:
+        return exploration.uniform(-LIMIT, LIMIT, size=1).astype(np.float32)
+    with torch.no_grad():
+        action = torque(actor, torch.from_numpy(state)).numpy()
+    action = np.clip(action + exploration.normal(0.0, 0.2), -LIMIT, LIMIT)
+    return action.astype(np.float32)
+
+
+def train_ddpg(seed, steps=BUDGET):
+    if steps < 1:
+        raise ValueError("steps должен быть положительным")
+    torch.set_num_threads(1)
+    torch.manual_seed(seed)
+    exploration = np.random.default_rng(seed)
+    samples = random.Random(seed)
+
+    actor, critic = network(3), network(4)
+    actor_target, critic_target = deepcopy(actor), deepcopy(critic)
+    actor_opt = torch.optim.Adam(actor.parameters(), lr=1e-3)
+    critic_opt = torch.optim.Adam(critic.parameters(), lr=1e-3)
+    replay = deque(maxlen=50_000)
+    env = gym.make("Pendulum-v1")
+    state, _ = env.reset(seed=seed)
+    score, _ = evaluate(actor)
+    scores = [[0, score]]
+
+    for step in range(1, steps + 1):
+        # 1. Выполняем действие и сохраняем переход.
+        action = training_action(actor, state, exploration, step)
+        next_state, reward, terminated, truncated, _ = env.step(action)
+        replay.append((state, action, reward, next_state, terminated))
+        state = next_state
+        if terminated or truncated:
+            state, _ = env.reset()
+
+        # 2. После заполнения буфера учимся на случайной пачке.
+        if step > WARMUP:
+            batch = samples.sample(replay, 64)
+            states, actions, rewards, next_states, terminal_mask = to_tensors(batch)
+            target = ddpg_target(actor_target, critic_target, next_states, rewards, terminal_mask)
+            update_critic(critic, critic_opt, states, actions, target)
+            update_actor(actor, critic, actor_opt, states)
+            move_target(actor_target, actor)
+            move_target(critic_target, critic)
+
+        # 3. Периодически оцениваем политику в отдельных эпизодах.
+        if step % EVAL_EVERY == 0 or step == steps:
+            score, demo = evaluate(actor)
+            scores.append([step, score])
+    env.close()
+    return {"method": "DDPG", "seed": seed, "scores": scores, "demo": demo}
+
+
 def train(method, seed, steps=BUDGET):
-    """Одинаковый цикл сбора опыта. У TD3 три изменения в обучении."""
-    if method not in {"DDPG", "TD3"}:
+    if method == "DDPG":
+        return train_ddpg(seed, steps)
+    if method != "TD3":
         raise ValueError("method должен быть DDPG или TD3")
     if steps < 1:
         raise ValueError("steps должен быть положительным")
@@ -140,36 +196,27 @@ def train(method, seed, steps=BUDGET):
     env = gym.make("Pendulum-v1")
 
     actor, critic1 = network(3), network(4)
-    critic2 = network(4) if method == "TD3" else None
+    critic2 = network(4)
     actor_target, critic1_target = deepcopy(actor), deepcopy(critic1)
     critic2_target = deepcopy(critic2)
     actor_opt = torch.optim.Adam(actor.parameters(), lr=1e-3)
-    critics = list(critic1.parameters())
-    if critic2 is not None:
-        critics.extend(critic2.parameters())
+    critics = list(critic1.parameters()) + list(critic2.parameters())
     critic_opt = torch.optim.Adam(critics, lr=1e-3)
     replay = deque(maxlen=50_000)
-    delay = 2 if method == "TD3" else 1
     updates = 0
     score, _ = evaluate(actor)
     scores = [[0, score]]
     state, _ = env.reset(seed=seed)
 
     for step in range(1, steps + 1):
-        if step <= 1_000:
-            action = exploration.uniform(-LIMIT, LIMIT, size=1)
-        else:
-            with torch.no_grad():
-                action = torque(actor, torch.from_numpy(state)).numpy()
-            action = np.clip(action + exploration.normal(0.0, 0.2), -LIMIT, LIMIT)
-        action = action.astype(np.float32)
+        action = training_action(actor, state, exploration, step)
         next_state, reward, terminated, truncated, _ = env.step(action)
         replay.append((state, action, reward, next_state, terminated))
         state = next_state
         if terminated or truncated:
             state, _ = env.reset()
 
-        if step > 1_000:
+        if step > WARMUP:
             transitions = samples.sample(replay, 64)
             states, actions, rewards, next_states, terminated = to_tensors(transitions)
             target = bellman_target(actor_target, critic1_target, critic2_target,
@@ -177,12 +224,11 @@ def train(method, seed, steps=BUDGET):
             update_critic(critic1, critic_opt, states, actions, target, critic2=critic2)
 
             updates += 1
-            if updates % delay == 0:
+            if updates % 2 == 0:
                 update_actor(actor, critic1, actor_opt, states)
                 move_target(actor_target, actor)
                 move_target(critic1_target, critic1)
-                if critic2 is not None:
-                    move_target(critic2_target, critic2)
+                move_target(critic2_target, critic2)
 
         if step % EVAL_EVERY == 0 or step == steps:
             score, demo = evaluate(actor)
