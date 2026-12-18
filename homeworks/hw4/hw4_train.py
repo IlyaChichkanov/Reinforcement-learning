@@ -120,6 +120,8 @@ def train_ppo(seed, loss_fn, passes=10, clip=True):
         for _ in range(passes):
             new = Categorical(logits=actor(s)).log_prob(a)
             update(pa, loss_fn(new, old, adv, clip))
+        # Число обновлений критика одинаково во всех трёх опытах.
+        for _ in range(10):
             update(pv, (value(s).flatten()-targets).square().mean())
         with torch.no_grad():
             new = Categorical(logits=actor(s)).log_prob(a)
@@ -153,3 +155,31 @@ def train_td3(seed, learn):
         record(hist, models[0], (k+1)*N, True)
     return act, hist
 
+
+def check_td3(smooth_action, td3_step):
+    action = torch.tensor([[.95, -.95], [0., 0.], [.2, -.2]])
+    noise = torch.tensor([[1., -1.], [4., -4.], [-1., 1.]])
+    expected = torch.tensor([[1., -1.], [.5, -.5], [0., 0.]])
+    result = smooth_action(action, noise)
+    assert result.shape == expected.shape and torch.allclose(result, expected), 'Проверьте масштаб шума и обе границы'
+    torch.manual_seed(7)
+    models, targets, opts = init_td3()
+    for critic, bias in zip(targets[1:], [4.,2.]):
+        with torch.no_grad():
+            critic[-1].weight.zero_()
+            critic[-1].bias.fill_(bias)
+    batch = (torch.randn(2,22), torch.zeros(2,2), torch.tensor([1.,-2.]),
+             torch.randn(2,22), torch.tensor([False,True]))
+    def snapshot():
+        return [torch.nn.utils.parameters_to_vector(m.parameters()).detach().clone()
+                for m in (*models,*targets)]
+    before = snapshot()
+    for step in (1,2):
+        y = td3_step(models, targets, opts, batch, step)
+        assert y.shape == (2,) and not y.requires_grad
+        assert torch.allclose(y, torch.tensor([1+2*GAMMA,-2.]))
+        after = snapshot()
+        changed = [not torch.equal(x,z) for x,z in zip(before, after)]
+        assert changed == ([False,True,True,False,False,False] if step==1 else [True]*6), changed
+        before = after
+    print('Сглаживание, цель и задержка проверены')

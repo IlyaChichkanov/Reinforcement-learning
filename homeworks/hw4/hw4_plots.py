@@ -75,12 +75,39 @@ def summary(m):
     return np.r_[100*m[:,:2].mean(0), steps, length, m[:,4].mean()]
 
 def table(groups, layouts):
-    print('Карта       Метод      Цель,%  Удар,%   Шаги   Путь    Δu   Успех по запускам, %')
+    """Каждая строка массива соответствует одному запуску на 100 заказах."""
+    print('Карта       Метод      Доставки,%   Удары,%   Просрочки,%   Цена/100     Δu')
     data = {}
     for layout in layouts:
         for name, runs in groups.items():
-            rows = np.array([summary(evaluate(run[0],layout,900,100)) for run in runs])
-            data[layout,name] = rows
-            values = np.median(rows,axis=0)
-            print(f'{layout:11} {name:10}',*(f'{x:6.2f}' for x in values), rows[:,0].round(1))
+            rows = []
+            for run in runs:
+                m = evaluate(run[0], layout, 900, 100)
+                ok, crash = m[:, :2].sum(0)
+                late = 100 - ok - crash
+                rows.append([ok, crash, late, 10*crash + late, m[:, 4].mean()])
+            data[layout, name] = np.array(rows)
+            ok, crash, late, cost, delta = np.mean(rows, axis=0)
+            print(f'{layout:11} {name:10} {ok:10.1f} {crash:9.1f} {late:13.1f} {cost:10.1f} {delta:6.2f}')
     return data
+
+
+def diagram():
+    """Вид сверху. Курс совпадает с осью x, цель слева по ходу движения."""
+    from matplotlib.patches import Arc, Circle
+    fig, ax = plt.subplots(figsize=(7, 3.5))
+    ax.set_aspect('equal')
+    ax.axis('off')
+    for a in RAYS:
+        ax.plot([0, 1.65*np.cos(a)], [0, 1.65*np.sin(a)], color='#89c6d9')
+    ax.add_patch(Circle((0, 0), .22, color='#264a78', zorder=3))
+    ax.annotate('', (3, 0), (0, 0), arrowprops=dict(arrowstyle='->', color='#264a78', lw=2))
+    ax.text(2.1, -.28, 'Курс')
+    ax.plot([0, 2.5], [0, 1.75], '--', color='#16755b')
+    ax.scatter(2.5, 1.75, s=150, color='#16755b')
+    ax.text(2.75, 1.7, 'Цель')
+    ax.add_patch(Arc((0, 0), 2, 2, theta1=0, theta2=35, color='#cb581e', lw=2))
+    ax.text(1.05, .24, 'θ > 0', color='#aa4314')
+    ax.annotate('Лучи лидара', (-1.17, 1.17), (-3.4, 1.65), arrowprops=dict(arrowstyle='->'))
+    ax.set(xlim=(-3.5, 3.6), ylim=(-1.8, 2))
+    plt.show()
