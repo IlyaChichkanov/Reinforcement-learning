@@ -38,6 +38,10 @@ def report(results,methods,horizons,gaps):
     b.set(xlabel='Горизонт H',ylabel='Сумма наград за 200 шагов',title='Новый план на каждом шаге')
     b.legend()
     plt.show()
+
+def compare_methods(results, methods):
+    def values(m,h=25,w=1,key='score'):
+        return np.array([r[key] for r in results[m,h,w]])
     print('Метод          Масса 1   Масса 2    мс/команду при массе 1')
     for m in methods:
         print(f'{m:13} {values(m).mean():8.1f} {values(m,w=2).mean():9.1f} {values(m,key="ms").mean():12.3f}')
@@ -103,3 +107,43 @@ def search(history):
         label(340,269,f'Угол в радианах   /   от шага 0 до шага {angles.shape[1]-1}')
         frames.append(im)
     save(frames,'cem.gif',1100)
+
+def twins(names, traces, filename, kick=False):
+    frames=[]
+    for t in range(len(traces[0])):
+        im,d,label=canvas(560,257)
+        label(280,20,('Толчок после первой команды    ·    ' if kick else '')+f'Шаг {t}',size=16)
+        for i,name in enumerate(names):
+            x,y=140+280*i,143
+            label(x,48,name,size=16)
+            d.ellipse((x-72,y-72,x+72,y+72),outline='#c7d6df')
+            d.line((x,y,x,y-79),fill=green,width=3)
+            a=traces[i][t]
+            X,Y=x-69*np.sin(a),y-69*np.cos(a)
+            d.line((x,y,X,Y),fill=blue,width=5)
+            d.ellipse((X-8,Y-8,X+8,Y+8),fill=orange)
+            d.ellipse((x-4,y-4,x+4,y+4),fill=ink)
+            err=abs(np.rad2deg(np.arctan2(np.sin(a),np.cos(a))))
+            label(x,237,f'До цели {err:.1f}°')
+        frames.append(im)
+    save(frames,filename,125 if kick else 90)
+
+
+def paths(angles, scores):
+    fig,ax=plt.subplots(figsize=(7,3),layout='constrained')
+    for a,s,name,c in zip(angles,scores,['Стоять','Момент +2','Сменить знак после 10 шагов'],[ink,green,orange]):
+        ax.plot(np.rad2deg(a),label=f'{name}   ({s:.1f})',color=c,lw=2)
+    ax.set(xlabel='Шаг',ylabel='Угол, °',title='Один старт внизу. В скобках — сумма наград')
+    ax.legend(fontsize=9)
+    ax.grid(alpha=.2)
+    plt.show()
+
+
+def goals(paths):
+    fig,ax=plt.subplots(figsize=(7,3),layout='constrained')
+    for x,c,l in zip(paths,[blue,orange],['Цель поиска 0°','Цель поиска 15°']):
+        ax.plot(x.mean(0),color=c,label=l,lw=2)
+    ax.axhline(15,color=green,ls='--',label='Новая цель')
+    ax.set(xlabel='Шаг',ylabel='Средний угол, °',title='Одна сеть динамики, два задания, 10 пар запусков')
+    ax.legend(fontsize=9,loc='center right')
+    plt.show()
