@@ -26,11 +26,11 @@ def prediction(truth,forecast,gap):
     b.legend()
     plt.show()
 
-def report(results,methods,horizons,gaps):
+def report(results,methods,horizons,errors):
     def values(m,h=25,w=1,key='score'):
         return np.array([r[key] for r in results[m,h,w]])
     a,b=pair()
-    a.plot(horizons,gaps[:,1],'o-',color=orange)
+    a.plot(horizons,errors,'o-',color=orange)
     a.set(xlabel='Горизонт H',ylabel='Средний модуль ошибки суммы наград',title='План исполняется целиком')
     scores=np.array([values(methods[-1],h) for h in horizons])
     b.plot(horizons,scores,color=blue,alpha=.18)
