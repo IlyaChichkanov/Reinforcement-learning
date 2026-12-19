@@ -42,7 +42,7 @@ def report(results,methods,horizons,errors):
 def compare_methods(results, methods):
     def values(m,h=25,w=1,key='score'):
         return np.array([r[key] for r in results[m,h,w]])
-    print('Метод          Масса 1   Масса 2    мс/команду при массе 1')
+    print('Метод          Масса 1   Масса 2    мс/действие при массе 1')
     for m in methods:
         print(f'{m:13} {values(m).mean():8.1f} {values(m,w=2).mean():9.1f} {values(m,key="ms").mean():12.3f}')
     a,b=pair()
@@ -94,7 +94,7 @@ def search(history):
     low,high=all_y.min(),all_y.max()
     for i,(angles,elite) in enumerate(history):
         im,d,label=canvas(680,290)
-        label(340,22,f'CEM   /   раунд {i+1} из {len(history)}',size=18)
+        label(340,22,f'CEM   /   итерация {i+1} из {len(history)}',size=18)
         label(200,50,'Все прогнозы',blue)
         label(465,50,'Лучшие по сумме наград',orange)
         for tick in np.linspace(low,high,4):
@@ -112,7 +112,7 @@ def twins(names, traces, filename, kick=False):
     frames=[]
     for t in range(len(traces[0])):
         im,d,label=canvas(560,257)
-        label(280,20,('Толчок после первой команды    ·    ' if kick else '')+f'Шаг {t}',size=16)
+        label(280,20,('Возмущение после первого шага    ·    ' if kick else '')+f'Шаг {t}',size=16)
         for i,name in enumerate(names):
             x,y=140+280*i,143
             label(x,48,name,size=16)
@@ -131,9 +131,9 @@ def twins(names, traces, filename, kick=False):
 
 def paths(angles, scores):
     fig,ax=plt.subplots(figsize=(7,3),layout='constrained')
-    for a,s,name,c in zip(angles,scores,['Стоять','Момент +2','Сменить знак после 10 шагов'],[ink,green,orange]):
+    for a,s,name,c in zip(angles,scores,['u = 0','u = +2','Смена знака после 10 шагов'],[ink,green,orange]):
         ax.plot(np.rad2deg(a),label=f'{name}   ({s:.1f})',color=c,lw=2)
-    ax.set(xlabel='Шаг',ylabel='Угол, °',title='Один старт внизу. В скобках — сумма наград')
+    ax.set(xlabel='Шаг',ylabel='Угол, °',title='Начальное положение внизу. В скобках — сумма наград')
     ax.legend(fontsize=9)
     ax.grid(alpha=.2)
     plt.show()
