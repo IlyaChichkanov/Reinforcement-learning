@@ -83,8 +83,8 @@
 <tr>
 <td>12</td>
 <td>10.11</td>
-<td>Model-based RL, часть 1</td>
-<td></td>
+<td>Модель среды и планирование. Итоги курса</td>
+<td><a href="11-model-based/lecture/lecture.ipynb">лекция 11</a> · <a href="https://ilyachichkanov.github.io/Reinforcement-learning/">квиз</a></td>
 </tr>
 <tr>
 <td>13</td>
