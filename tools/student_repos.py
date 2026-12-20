@@ -43,6 +43,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from rl_quiz_requirements import RL_BLOCK_WEEKS, RL_ORG
+
 API = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
 RE_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 NOTEBOOK = "homework.ipynb"
@@ -349,8 +351,17 @@ def block_files(args) -> dict[str, bytes]:
     nb, md = (src / NOTEBOOK, src / "README.md") if src.is_dir() else (src, src.with_suffix(".md"))
     if not nb.is_file() or nb.suffix != ".ipynb":
         sys.exit(f"{nb}: нет ноутбука блока (проверьте номер блока и путь к заданиям HW_PATH)")
-    weeks = ([int(w) for w in args.weeks.split(",") if w.strip()] if args.weeks
-             else [2 * args.block - 1, 2 * args.block])
+    explicit = [int(w) for w in args.weeks.split(",") if w.strip()] if args.weeks else None
+    if args.org.lower() == RL_ORG:
+        if args.block not in RL_BLOCK_WEEKS:
+            sys.exit(f"Блок {args.block}: сначала определите обязательные квизы в rl_quiz_requirements.py")
+        weeks = list(RL_BLOCK_WEEKS[args.block])
+        if explicit is not None and explicit != weeks:
+            required = ", ".join(map(str, weeks)) or "нет"
+            sys.exit(f"Блок {args.block}: обязательные квизы — {required}. Оставьте --weeks пустым.")
+    else:
+        # Для других курсов (общий скрипт администрирования) прежние правила.
+        weeks = explicit if explicit is not None else [2 * args.block - 1, 2 * args.block]
     files = {f"hw{args.block}/{NOTEBOOK}": nb.read_bytes()}
     if md.is_file():
         files[f"hw{args.block}/README.md"] = md.read_bytes()
@@ -498,7 +509,7 @@ def main() -> int:
     p.add_argument("--source", help="issue: каталог блока с homework.ipynb (homeworks/hw1) или сам ноутбук (homeworks/hw03.ipynb)")
     p.add_argument("--group", help="create/issue: группа для личного кода квизов (положить МОЙ_КОД_ДЛЯ_КВИЗОВ.txt)")
     p.add_argument("--quiz-url", default=QUIZ_URL, help="create/issue: страница квизов для файла с личным кодом")
-    p.add_argument("--weeks", help="issue: недели квизов через запятую, по умолчанию 2N-1,2N")
+    p.add_argument("--weeks", help="issue: недели квизов через запятую; для RL — по списку блока, для других курсов — 2N-1,2N")
     p.add_argument("--into", help="collect: куда складывать работы")
     p.add_argument("--before", help="collect: взять последний коммит не позже этого момента (ISO 8601)")
     p.add_argument("--dry-run", action="store_true", help="create/issue: только показать, что будет сделано")
